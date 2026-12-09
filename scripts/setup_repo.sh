@@ -3,6 +3,8 @@
 # Uso: scripts/setup_repo.sh OWNER/NAME
 set -euo pipefail
 REPO="$1"
+# TSF_RESET=1 recria main e gh-pages do zero (só para o ensaio!)
+FORCE=""; [ "${TSF_RESET:-}" = "1" ] && FORCE="-f"
 OWNER="${REPO%%/*}"; NAME="${REPO##*/}"; OWNER_LOWER="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
 HARNESS="$(cd "$(dirname "$0")/.." && pwd)"
 SITE="https://$OWNER_LOWER.github.io/$NAME"
@@ -30,17 +32,18 @@ Append only. Sign each proposal with your day and role. Proposals are never appl
 EOF
 git add -A && git commit -q -m "Dia 0: repositório vazio
 
-$ATTR" && git remote add origin "https://github.com/$REPO.git" && git push -q -u origin main
+$ATTR" && git remote add origin "https://github.com/$REPO.git" && git push -q $FORCE -u origin main
 
 # ---- harness: regras, prompts e scripts
 cd "$HARNESS"
 git remote get-url origin >/dev/null 2>&1 && git remote set-url origin "https://github.com/$REPO.git" || git remote add origin "https://github.com/$REPO.git"
-git push -q origin harness
+git push -q $FORCE origin harness
 
 # ---- gh-pages: blog
 mkdir "$TMP/pages" && cp -R "$HARNESS/blog/." "$TMP/pages/" && cd "$TMP/pages" && git init -q -b gh-pages
-{ printf -- '---\nlayout: page\ntitle: Constituição\npermalink: /constituicao.html\n---\n\n'
-  printf '*A constituição é entregue, palavra por palavra, a todo agente, todo dia. Está em inglês, que é a língua em que os agentes trabalham. / Given verbatim to every agent, every day.*\n\n'
+{ printf -- '---\nlayout: page\ntitle: Constituição\ntitle_en: Constitution\npermalink: /constituicao.html\n---\n\n'
+  printf '<p class="lang-pt"><em>A constituição é entregue, palavra por palavra, a todo agente, todo dia. Ela está em inglês, a língua em que os agentes trabalham.</em></p>\n'
+  printf '<p class="lang-en"><em>The constitution is given, word for word, to every agent, every day.</em></p>\n\n'
   printf '{%% raw %%}\n'; cat "$HARNESS/CONSTITUTION.md"; printf '\n{%% endraw %%}\n'; } > constituicao.md
 
 gh repo edit "$REPO" --enable-issues=false --enable-discussions --enable-wiki=false >/dev/null
@@ -51,7 +54,7 @@ sed -i '' -e "s#__OWNER_LOWER__#$OWNER_LOWER#g" -e "s#__NAME__#$NAME#g" -e "s#__
   -e "s#__REPO_ID__#$REPO_ID#g" -e "s#__CATEGORY_ID__#$CAT_ID#g" _config.yml
 git add -A && git commit -q -m "Blog do experimento
 
-$ATTR" && git remote add origin "https://github.com/$REPO.git" && git push -q -u origin gh-pages
+$ATTR" && git remote add origin "https://github.com/$REPO.git" && git push -q $FORCE -u origin gh-pages
 
 gh api -X POST "repos/$REPO/pages" -f "source[branch]=gh-pages" -f "source[path]=/" >/dev/null 2>&1 || true
 gh repo edit "$REPO" --default-branch main >/dev/null

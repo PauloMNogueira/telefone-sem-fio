@@ -1,0 +1,31 @@
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+  (function () {
+    var root = document.documentElement;
+    function apply(l) { root.setAttribute("data-lang", l); root.lang = l === "pt" ? "pt-BR" : "en"; }
+    var saved = null;
+    try { saved = localStorage.getItem("tsf-lang"); } catch (e) {}
+    apply(saved || ((navigator.language || "").toLowerCase().indexOf("pt") === 0 ? "pt" : "en"));
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("[data-set-lang]");
+      if (!b) return;
+      var l = b.getAttribute("data-set-lang");
+      try { localStorage.setItem("tsf-lang", l); } catch (err) {}
+      apply(l);
+    });
+  })();
+  </script>
+  <style>
+    html[data-lang="pt"] .lang-en, html[data-lang="en"] .lang-pt { display: none !important; }
+    .lang-switch { margin-left: 16px; white-space: nowrap; }
+    .lang-switch button { background: none; border: 0; cursor: pointer; font-size: 22px; padding: 0 2px; opacity: .35; line-height: 1; }
+    html[data-lang="pt"] .lang-switch [data-set-lang="pt"], html[data-lang="en"] .lang-switch [data-set-lang="en"] { opacity: 1; }
+    .site-nav { display: flex; align-items: center; }
+  </style>
+  {%- seo -%}
+  <link rel="stylesheet" href="{{ "/assets/main.css" | relative_url }}">
+  {%- feed_meta -%}
+</head>

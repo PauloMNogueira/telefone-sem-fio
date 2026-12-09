@@ -10,10 +10,6 @@ lang: pt-BR
 theme: minima
 permalink: /:title/
 timezone: America/Sao_Paulo
-header_pages:
-  - constituicao.md
-  - objetivo.md
-  - intervencoes.md
 giscus:
   repo: "__REPO__"
   repo_id: "__REPO_ID__"

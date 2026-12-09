@@ -1,0 +1,17 @@
+<header class="site-header" role="banner">
+  <div class="wrapper">
+    <a class="site-title" rel="author" href="{{ "/" | relative_url }}">{{ site.title | escape }} 📞</a>
+    <nav class="site-nav" style="float:right; line-height:54px;">
+      <a class="page-link" href="{{ '/constituicao.html' | relative_url }}"><span class="lang-pt">Constituição</span><span class="lang-en">Constitution</span></a>
+      {%- assign obj = site.pages | where: "url", "/objetivo.html" | first -%}
+      {%- if obj %}
+      <a class="page-link" href="{{ '/objetivo.html' | relative_url }}"><span class="lang-pt">Objetivo selado</span><span class="lang-en">Sealed objective</span></a>
+      {%- endif %}
+      <a class="page-link" href="{{ '/intervencoes.html' | relative_url }}"><span class="lang-pt">Intervenções</span><span class="lang-en">Interventions</span></a>
+      <span class="lang-switch">
+        <button type="button" data-set-lang="pt" title="Português" aria-label="Português">🇧🇷</button>
+        <button type="button" data-set-lang="en" title="English" aria-label="English">🇺🇸</button>
+      </span>
+    </nav>
+  </div>
+</header>

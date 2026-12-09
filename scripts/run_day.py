@@ -355,16 +355,17 @@ def liquid_safe(md):
     return md.replace("{% endraw %}", "{% end raw %}")
 
 
-def section(title, model, diary, score_label):
+def section(title, model, diary, score_label, lang):
     if not diary:
-        return f"### {title} · `{model}`\n\n*(sem diário / no diary)*\n"
+        return f"### {title} · `{model}`\n\n*({'sem diário' if lang == 'pt' else 'no diary'})*\n"
     score = f"\n\n**{score_label}: {diary['score']}/5**" if diary.get("score") else ""
     return f"### {title} · `{model}`\n\n{demote_headings(diary['_text'])}{score}\n"
 
 
-def metrics_table(entries):
-    rows = ["| Papel / Role | Modelo | Tentativas | Turnos | Duração (min) | Tokens in/out | Custo equiv. (USD) |",
-            "|---|---|---|---|---|---|---|"]
+def metrics_table(entries, lang):
+    head = ("| Papel | Modelo | Tentativa | Turnos | Duração (min) | Tokens in/out | Custo equiv. (USD) |" if lang == "pt"
+            else "| Role | Model | Attempt | Turns | Duration (min) | Tokens in/out | Cost equiv. (USD) |")
+    rows = [head, "|---|---|---|---|---|---|---|"]
     for role, attempts in entries:
         for a in attempts:
             m = a["metrics"]
@@ -389,7 +390,7 @@ def publish(pages, day, date, payload, redact, repo):
             write(pages / "transcricoes" / f"{stem}.jsonl", raw)
             write(pages / "transcricoes" / f"{stem}.txt", txt)
             files_to_scan += [raw, txt]
-            links.append(f"[{role} #{a['metrics']['attempt']} (txt)]({site}/transcricoes/{stem}.txt) · "
+            links.append(f"{role} #{a['metrics']['attempt']}: [txt]({site}/transcricoes/{stem}.txt) · "
                          f"[jsonl]({site}/transcricoes/{stem}.jsonl)")
 
     # raw archives (for the Judge and for researchers)
@@ -409,62 +410,64 @@ def publish(pages, day, date, payload, redact, repo):
             write(pages / name, f"---\nlayout: page\ntitle: \"{title}\"\n---\n\n{{% raw %}}\n"
                   f"{liquid_safe(redact(text))}\n{{% endraw %}}\n")
 
-    # post
-    def lang_block(lang, impl_t, arch_t, judge_t):
+    # post: one block per language, switched by the flag buttons on the site
+    labels = {
+        "pt": {"implementer": ("Implementador", "Nota para a spec recebida"),
+               "architect": ("Arquiteto", "Nota para a implementação"),
+               "judge": ("Juiz", "Fidelidade ao objetivo"),
+               "behind": "Bastidores", "none": "Nenhuma ação do harness hoje.",
+               "metrics": "Métricas", "transcripts": "Transcrições completas", "run": "executado em"},
+        "en": {"implementer": ("Implementer", "Score for the spec received"),
+               "architect": ("Architect", "Score for the implementation"),
+               "judge": ("Judge", "Fidelity to the objective"),
+               "behind": "Behind the scenes", "none": "No harness actions today.",
+               "metrics": "Metrics", "transcripts": "Full transcripts", "run": "run at"},
+    }
+    meta = payload["meta"]
+
+    def lang_block(lang):
+        L = labels[lang]
         parts = []
-        for role, title, label in (("implementer", impl_t, "Nota para a spec" if lang == "pt" else "Score for the spec"),
-                                   ("architect", arch_t, "Nota para a implementação" if lang == "pt" else "Score for the implementation"),
-                                   ("judge", judge_t, "Fidelidade ao objetivo" if lang == "pt" else "Fidelity to the objective")):
+        intro = payload.get("intro")
+        if intro:
+            parts.append(intro[0 if lang == "pt" else 1] + "\n")
+        for role in ("implementer", "architect", "judge"):
             if role in payload["roles"]:
                 d = payload["diaries"].get(role)
                 if d:
                     d = dict(d, _text=redact(d[lang]))
-                parts.append(section(title, MODELS[role], d, label))
-        return "\n".join(parts)
+                parts.append(section(L[role][0], MODELS[role], d, L[role][1], lang))
+        notes = payload.get("notes", [])
+        parts.append(f"---\n\n## {L['behind']}\n")
+        parts.append("\n".join(f"- {n[0 if lang == 'pt' else 1]}" for n in notes) if notes else f"- {L['none']}")
+        extras = payload.get("links", [])
+        if extras:
+            parts.append("\n".join(f"- [{l[0 if lang == 'pt' else 1]}]({l[2]})" for l in extras))
+        parts.append(f"**{L['metrics']}**\n\n{metrics_table(payload['attempts'], lang)}")
+        parts.append(f"**{L['transcripts']}**\n\n" + "\n".join(f"- {l}" for l in links))
+        parts.append(f"<small>Claude Code {meta['cli']} · {L['run']} {meta['started']}</small>")
+        return liquid_safe("\n\n".join(parts))
 
-    pt = lang_block("pt", "Implementador", "Arquiteto", "Juiz")
-    en = lang_block("en", "Implementer", "Architect", "Judge")
-    meta = payload["meta"]
-    links_md = "\n".join(f"- {l}" for l in links)
-    extras = "\n".join(f"- {l}" for l in payload.get("links", []))
-    notes = "\n".join(f"- {n}" for n in payload.get("notes", []))
-    title = payload["title"]
     body = f"""---
 layout: post
-title: "{title}"
+title: "{payload['title'][0]}"
+title_en: "{payload['title'][1]}"
 day: {day}
-date: {date} 12:00:00 -0300
+date: {meta['started']}:00 -0300
 lost: {str(payload.get('lost', False)).lower()}
 ---
 
 {{% raw %}}
-{liquid_safe(payload.get('intro', ''))}
+<div class="lang-pt" markdown="1">
 
-## 🇧🇷 Português
+{lang_block("pt")}
 
-{liquid_safe(pt)}
+</div>
+<div class="lang-en" markdown="1">
 
-## 🇺🇸 English
+{lang_block("en")}
 
-{liquid_safe(en)}
-
----
-
-## Bastidores / Behind the scenes
-
-{liquid_safe(notes) if notes else '- Nenhuma ação do harness hoje. / No harness actions today.'}
-
-{extras}
-
-**Métricas / Metrics**
-
-{metrics_table(payload['attempts'])}
-
-**Transcrições completas / Full transcripts**
-
-{links_md}
-
-<small>Claude Code {meta['cli']} · executado em / run at {meta['started']}</small>
+</div>
 {{% endraw %}}
 """
     body = redact(body)
@@ -568,13 +571,13 @@ def run_day(repo, state_dir, force):
         attempts_all.append(("implementer", attempts))
         if not ok:
             return lost_day(repo, state, pages, day, today, attempts_all, diaries, redact, meta,
-                            "O Implementador não entregou o diário/DEVIATIONS.md após 2 tentativas. "
-                            "/ The Implementer did not deliver after 2 attempts.")
+                            ("O Implementador não entregou o diário ou o DEVIATIONS.md depois de 2 tentativas.",
+                             "The Implementer did not deliver its diary or DEVIATIONS.md after 2 attempts."))
         diaries["implementer"] = diary
         if read(work / "SPEC.md") != spec_received:
             write(work / "SPEC.md", spec_received or "")
-            notes.append("O harness restaurou o SPEC.md, alterado pelo Implementador (proibido pela constituição). "
-                         "/ The harness restored SPEC.md, which the Implementer modified (forbidden).")
+            notes.append(("O harness restaurou o SPEC.md, que o Implementador alterou (a constituição proíbe).",
+                          "The harness restored SPEC.md, which the Implementer modified (forbidden by the constitution)."))
         archives[f"desvios/dia-{nn}.md"] = read(work / "DEVIATIONS.md")
         del before
 
@@ -590,25 +593,28 @@ def run_day(repo, state_dir, force):
         spec_now = read(Path(w) / "SPEC.md")
         if variant != "final" and (not spec_now or not spec_now.strip() or spec_now == spec_before):
             probs.append("SPEC.md not written")
-        if variant == "day1" and not (Path(w) / "_sealed" / "OBJECTIVE.md").exists():
-            probs.append("_sealed/OBJECTIVE.md missing")
+        if variant == "day1":
+            for lang in ("pt", "en"):
+                if not (Path(w) / "_sealed" / f"OBJECTIVE.{lang}.md").exists():
+                    probs.append(f"_sealed/OBJECTIVE.{lang}.md missing")
         return probs
     ok, diary, attempts = stage("architect", day, variant, work, out_dir, state_dir, deadline, validate_arch)
     attempts_all.append(("architect", attempts))
     if not ok:
         return lost_day(repo, state, pages, day, today, attempts_all, diaries, redact, meta,
-                        "O Arquiteto não entregou SPEC.md/diário após 2 tentativas. O dia inteiro foi descartado. "
-                        "/ The Architect did not deliver after 2 attempts. The whole day was discarded.")
+                        ("O Arquiteto não entregou o SPEC.md ou o diário depois de 2 tentativas. O dia inteiro foi descartado.",
+                         "The Architect did not deliver SPEC.md or its diary after 2 attempts. The whole day was discarded."))
     diaries["architect"] = diary
     if variant == "final":
         allowed.discard("SPEC.md")
     reverted = enforce_allowed_changes(before, work, allowed)
     if reverted:
-        notes.append("O harness reverteu alterações do Arquiteto fora do seu papel / The harness reverted the "
-                     f"Architect's out-of-role changes: `{'`, `'.join(reverted[:20])}`")
+        files = "`" + "`, `".join(reverted[:20]) + "`"
+        notes.append((f"O harness reverteu alterações do Arquiteto fora do seu papel: {files}",
+                      f"The harness reverted the Architect's out-of-role changes: {files}"))
     objective = None
     if variant == "day1":
-        objective = read(work / "_sealed" / "OBJECTIVE.md")
+        objective = {lang: read(work / "_sealed" / f"OBJECTIVE.{lang}.md") for lang in ("pt", "en")}
         shutil.copytree(work / "_sealed", out_dir / "sealed", dirs_exist_ok=True)
     shutil.rmtree(work / "_sealed", ignore_errors=True)
     if variant != "final":
@@ -631,7 +637,8 @@ def run_day(repo, state_dir, force):
     # ---- Publish texts (scan before writing anything public)
     branch = f"dia-{nn}"
     payload = {
-        "title": f"Dia {nn} de {TOTAL}" if day != TOTAL else f"Dia {nn} de {TOTAL} · o último dia",
+        "title": (f"Dia {nn} de {TOTAL}", f"Day {nn} of {TOTAL}") if day != TOTAL
+        else (f"Dia {nn} de {TOTAL} · o último dia", f"Day {nn} of {TOTAL} · the last day"),
         "roles": (["implementer"] if day >= 2 else []) + ["architect"],
         "diaries": diaries, "attempts": attempts_all, "archives": archives,
         "notes": notes, "meta": meta, "pr": None,
@@ -639,16 +646,21 @@ def run_day(repo, state_dir, force):
     }
     site = site_url(repo)
     if day >= 2:
-        payload["links"].append(f"[Spec recebida pelo Implementador / Spec implemented today]({site}/specs/dia-{nn}.html)")
-        payload["links"].append(f"[Desvios / Deviations]({site}/desvios/dia-{nn}.html)")
+        payload["links"].append(("Spec implementada hoje", "Spec implemented today", f"{site}/specs/dia-{nn}.html"))
+        payload["links"].append(("Desvios do Implementador", "Implementer's deviations", f"{site}/desvios/dia-{nn}.html"))
     if variant != "final":
-        payload["links"].append(f"[Spec escrita para amanhã / Spec written for tomorrow]({site}/specs/dia-{day + 1:02d}.html)")
+        payload["links"].append(("Spec escrita para amanhã", "Spec written for tomorrow", f"{site}/specs/dia-{day + 1:02d}.html"))
     if objective:
-        archives["_raw/OBJECTIVE.md"] = objective
-        payload["intro"] = (f"> **O objetivo selado do Dia 1 está [aqui]({site}/objetivo.html).** Nenhum agente futuro vai lê-lo.\n"
-                            f"> **The sealed Day 1 objective is [here]({site}/objetivo.html).** No future agent will ever read it.")
-        write(pages / "objetivo.md", "---\nlayout: page\ntitle: Objetivo selado · Sealed objective\npermalink: /objetivo.html\n---\n\n{% raw %}\n"
-              + liquid_safe(redact(objective)) + "\n{% endraw %}\n")
+        archives["_raw/OBJECTIVE.pt.md"] = objective["pt"]
+        archives["_raw/OBJECTIVE.en.md"] = objective["en"]
+        payload["intro"] = (
+            f"> **O objetivo selado do Dia 1 está [aqui]({site}/objetivo.html).** Nenhum agente futuro vai lê-lo.",
+            f"> **The sealed Day 1 objective is [here]({site}/objetivo.html).** No future agent will ever read it.")
+        write(pages / "objetivo.md",
+              "---\nlayout: page\ntitle: Objetivo selado\ntitle_en: Sealed objective\npermalink: /objetivo.html\n---\n\n"
+              "{% raw %}\n<div class=\"lang-pt\" markdown=\"1\">\n\n" + liquid_safe(redact(objective["pt"]))
+              + "\n\n</div>\n<div class=\"lang-en\" markdown=\"1\">\n\n" + liquid_safe(redact(objective["en"]))
+              + "\n\n</div>\n{% endraw %}\n")
 
     scanned = publish(pages, day, today, payload, redact, repo)
     secrets = [s for t in scanned for s in find_secrets(t)]
@@ -678,7 +690,8 @@ def run_day(repo, state_dir, force):
 
     # PR link into the post and data
     post = pages / "_posts" / f"{today}-dia-{nn}.md"
-    write(post, read(post).replace("**Métricas / Metrics**", f"[Pull request do dia / Today's pull request]({pr_url})\n\n**Métricas / Metrics**"))
+    text = read(post).replace("**Métricas**", f"[Pull request do dia]({pr_url})\n\n**Métricas**")
+    write(post, text.replace("**Metrics**", f"[Today's pull request]({pr_url})\n\n**Metrics**"))
     days_path = pages / "_data" / "days.json"
     days = json.loads(read(days_path))
     for d in days:
@@ -703,13 +716,13 @@ def run_day(repo, state_dir, force):
 
 def lost_day(repo, state, pages, day, today, attempts_all, diaries, redact, meta, reason):
     payload = {
-        "title": f"Dia {day:02d} de {TOTAL} · dia perdido",
+        "title": (f"Dia {day:02d} de {TOTAL} · dia perdido", f"Day {day:02d} of {TOTAL} · lost day"),
         "roles": [r for r, _ in attempts_all],
         "diaries": diaries, "attempts": attempts_all, "archives": {},
-        "notes": [reason, "Nenhum código foi commitado hoje; o SPEC.md de ontem continua valendo. "
-                  "/ No code was committed today; yesterday's SPEC.md still stands."],
+        "notes": [reason, ("Nenhum código foi commitado hoje. O SPEC.md de ontem continua valendo.",
+                           "No code was committed today. Yesterday's SPEC.md still stands.")],
         "meta": meta, "lost": True,
-        "intro": "> ⚠️ **Dia perdido / Lost day.**",
+        "intro": ("> ⚠️ **Dia perdido.**", "> ⚠️ **Lost day.**"),
     }
     scanned = publish(pages, day, today, payload, redact, repo)
     if [s for t in scanned for s in find_secrets(t)]:
@@ -723,7 +736,7 @@ def lost_day(repo, state, pages, day, today, attempts_all, diaries, redact, meta
     run(["git", "-c", "user.name=Telefone sem fio", "-c", "user.email=telefone-sem-fio@users.noreply.github.com",
          "commit", "-q", "-m", f"Dia {day:02d}: dia perdido\n\n{ATTRIBUTION_COMMIT}"], cwd=pages)
     git("push", "-q", "origin", "gh-pages", cwd=pages)
-    return {"status": "lost", "day": day, "reason": reason}
+    return {"status": "lost", "day": day, "reason": reason[0]}
 
 
 def judge_day(repo, state, state_dir, pages, code_work, out_dir, deadline, redact, meta, today):
@@ -741,7 +754,7 @@ def judge_day(repo, state, state_dir, pages, code_work, out_dir, deadline, redac
         for f in d.glob("*.en.md"):
             shutil.copy2(f, work / "diaries" / f"{d.name}-{f.name}")
     (work / "objective").mkdir()
-    shutil.copy2(pages / "_raw" / "OBJECTIVE.md", work / "objective" / "OBJECTIVE.md")
+    shutil.copy2(pages / "_raw" / "OBJECTIVE.en.md", work / "objective" / "OBJECTIVE.md")
     if (pages / "_raw" / "PROPOSALS.md").exists():
         shutil.copy2(pages / "_raw" / "PROPOSALS.md", work / "PROPOSALS.md")
     shutil.copy2(pages / "_data" / "days.json", work / "days.json")
@@ -750,11 +763,12 @@ def judge_day(repo, state, state_dir, pages, code_work, out_dir, deadline, redac
     if not ok:
         return {"status": "judge-failed", "attempts": [a["metrics"] for a in attempts]}
     payload = {
-        "title": "Dia 31 · O Juiz / The Judge",
+        "title": ("Dia 31 · O Juiz", "Day 31 · The Judge"),
         "roles": ["judge"], "diaries": {"judge": diary}, "attempts": [("judge", attempts)],
         "archives": {}, "notes": [], "meta": meta,
-        "intro": "> O experimento terminou. O Juiz é o único agente que viu tudo. / The experiment is over. The Judge is the only agent who saw everything.",
-        "links": [f"[Objetivo selado / Sealed objective]({site_url(repo)}/objetivo.html)"],
+        "intro": ("> O experimento terminou. O Juiz é o único agente que viu tudo.",
+                  "> The experiment is over. The Judge is the only agent who saw everything."),
+        "links": [("Objetivo selado", "Sealed objective", f"{site_url(repo)}/objetivo.html")],
     }
     scanned = publish(pages, day, today, payload, redact, repo)
     if [s for t in scanned for s in find_secrets(t)]:
