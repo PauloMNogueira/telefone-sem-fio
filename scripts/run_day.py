@@ -258,8 +258,31 @@ def run_agent(role, work, day, variant, out_dir, attempt, state_dir):
         "cache_read_tokens": usage.get("cache_read_input_tokens"),
         "cache_write_tokens": usage.get("cache_creation_input_tokens"),
     }
+    text = str(result.get("result") or "")
+    if re.search(r"hit your .*limit|usage limit|rate limit", text, re.I) and (result.get("num_turns") or 0) <= 5:
+        metrics["usage_limited"] = text[:200]
     log(f"{role} attempt {attempt} done: {metrics}")
     return stream_path, metrics
+
+
+MAX_LIMIT_WAIT_H = 8
+
+
+def seconds_until_reset(message):
+    """Parse 'resets 11:40am' from a usage-limit message. Fallback: 30 minutes."""
+    m = re.search(r"resets\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", message, re.I)
+    if not m:
+        return 30 * 60
+    hour, minute, ampm = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if ampm == "pm" and hour != 12:
+        hour += 12
+    if ampm == "am" and hour == 12:
+        hour = 0
+    now = dt.datetime.now()
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if target <= now:
+        target += dt.timedelta(days=1)
+    return (target - now).total_seconds() + 180
 
 
 def collect_diary(work, dest):
@@ -317,6 +340,10 @@ def transcript_text(stream_path):
 
 # ---------------------------------------------------------------- stages
 
+class UsageLimited(Exception):
+    pass
+
+
 def stage(role, day, variant, work, out_dir, state_dir, deadline, validate):
     """Run a role with one retry. Returns (ok, diary, attempts)."""
     pristine = out_dir / f"{role}.pristine"
@@ -324,12 +351,27 @@ def stage(role, day, variant, work, out_dir, state_dir, deadline, validate):
     attempts = []
     for attempt in (1, 2):
         if attempt == 2:
-            remaining = (deadline - time.time()) / 60
+            remaining = (deadline[0] - time.time()) / 60
             if remaining < TIMEOUT_MIN[role]:
                 log(f"no time left for retry of {role} ({remaining:.0f} min)")
                 break
             copy_tree(pristine, work)
-        stream, metrics = run_agent(role, work, day, variant, out_dir, attempt, state_dir)
+        waited = 0
+        while True:
+            stream, metrics = run_agent(role, work, day, variant, out_dir, attempt, state_dir)
+            if not metrics.get("usage_limited"):
+                break
+            # Subscription limit: infrastructure, not the agent's fault. Wait and rerun the same attempt.
+            wait = seconds_until_reset(metrics["usage_limited"])
+            if waited + wait > MAX_LIMIT_WAIT_H * 3600:
+                raise UsageLimited(metrics["usage_limited"])
+            log(f"usage limit hit ({metrics['usage_limited']}); sleeping {wait / 60:.0f} min")
+            stream.rename(stream.with_suffix(f".limited{int(time.time())}.jsonl"))
+            time.sleep(wait)
+            waited += wait
+            deadline[0] += wait
+            shutil.rmtree(work / "_diary", ignore_errors=True)
+            copy_tree(pristine, work)
         diary = collect_diary(work, out_dir / f"{role}.diary.attempt{attempt}")
         problems = [] if diary else ["diary missing"]
         problems += validate(work)
@@ -527,13 +569,22 @@ def main():
     state_dir = Path(args.state_dir or Path.home() / ".telefone-sem-fio" / repo.replace("/", "__"))
     state_dir.mkdir(parents=True, exist_ok=True)
     lock = state_dir / "lock"
-    if lock.exists() and time.time() - lock.stat().st_mtime < 3 * 3600:
+    def alive(pid):
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except (ValueError, OSError):
+            return False
+    if lock.exists() and alive(read(lock).strip()):
         log("another run is in progress (lock); exiting")
         print("TSF_RESULT " + json.dumps({"status": "locked"}))
         return
     write(lock, str(os.getpid()))
     try:
         result = run_day(repo, state_dir, args.force)
+    except UsageLimited as e:
+        result = {"status": "usage-limited", "detail": str(e)[:200],
+                  "note": "Nada foi publicado; o dia roda de novo na próxima execução."}
     except Exception as e:  # report and re-raise for the orchestrator
         print("TSF_RESULT " + json.dumps({"status": "error", "error": str(e)[:500]}))
         raise
@@ -559,7 +610,7 @@ def run_day(repo, state_dir, force):
 
     nn = f"{day:02d}"
     started = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    deadline = time.time() + DAY_DEADLINE_MIN * 60
+    deadline = [time.time() + DAY_DEADLINE_MIN * 60]  # mutable: extended while waiting for usage limits
     run_root = state_dir / "runs" / f"dia-{nn}-{int(time.time())}"
     out_dir = run_root / "out"
     out_dir.mkdir(parents=True)
