@@ -41,6 +41,7 @@ git push -q $FORCE origin harness
 
 # ---- gh-pages: blog
 mkdir "$TMP/pages" && cp -R "$HARNESS/blog/." "$TMP/pages/" && cd "$TMP/pages" && git init -q -b gh-pages
+cp "$HARNESS/scripts/team.json" _data/team.json
 { printf -- '---\nlayout: page\ntitle: Constituição\ntitle_en: Constitution\npermalink: /constituicao.html\n---\n\n'
   printf '<p class="lang-pt"><em>A constituição é entregue, palavra por palavra, a todo agente, todo dia. Ela está em inglês, a língua em que os agentes trabalham.</em></p>\n'
   printf '<p class="lang-en"><em>The constitution is given, word for word, to every agent, every day.</em></p>\n\n'

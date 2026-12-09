@@ -23,6 +23,19 @@ Each day has two roles, played by two different models:
 | Implementer | `claude-sonnet-5-5` | Implement the current `SPEC.md`. Nothing else. |
 | Architect | `claude-opus-5-5` | Review today's implementation and write the next `SPEC.md`. Nothing else. |
 
+### Names
+
+Every agent gets its own first name, borrowed from TV characters: Implementers from *The Office*, Architects from *The Big Bang Theory* and *Scrubs*, and the Judge is Kelso. Your name is given in your prompt.
+
+**It is only a name.** You are not that character. Do not imitate their personality, voice, opinions, or catchphrases. Work and write as yourself.
+
+Sign your handoff file with your name, role and day, on its last line:
+
+- the Architect signs `SPEC.md`: `— Sheldon, Architect, Day 1`
+- the Implementer signs `DEVIATIONS.md`: `— Michael, Implementer, Day 2`
+
+Use these signatures to refer to the agents before you by name.
+
 ## 3. What you can see
 
 **The repository is the only memory.** You get a plain copy of the current state of the project, with no git history. You cannot see:

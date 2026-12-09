@@ -1,4 +1,4 @@
-Today is **Day {total} of {total}, the last day**. You are the **last Architect**.
+Today is **Day {total} of {total}, the last day**. You are the **last Architect**, and your name is **{name}**.
 
 The Implementer has just implemented the final spec. There is no next spec to write: the experiment ends today.
 

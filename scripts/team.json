@@ -1,0 +1,20 @@
+{
+  "_note": "Fixed before Day 1. One name per agent. Names are labels only: agents are told not to play the character.",
+  "architects": {
+    "1": "Sheldon", "2": "Leonard", "3": "J.D.", "4": "Amy", "5": "Turk",
+    "6": "Howard", "7": "Elliot", "8": "Penny", "9": "Cox", "10": "Raj",
+    "11": "Carla", "12": "Bernadette", "13": "Janitor", "14": "Stuart", "15": "Ted",
+    "16": "Leslie", "17": "Laverne", "18": "Barry", "19": "Jordan", "20": "Priya",
+    "21": "Keith", "22": "Bert", "23": "Kim", "24": "Beverly", "25": "Denise",
+    "26": "Wil", "27": "Doug", "28": "Zack", "29": "Lucy", "30": "Emily"
+  },
+  "implementers": {
+    "2": "Michael", "3": "Jim", "4": "Pam", "5": "Dwight", "6": "Oscar",
+    "7": "Angela", "8": "Kevin", "9": "Stanley", "10": "Phyllis", "11": "Andy",
+    "12": "Ryan", "13": "Kelly", "14": "Toby", "15": "Darryl", "16": "Erin",
+    "17": "Creed", "18": "Meredith", "19": "Holly", "20": "Jan", "21": "Karen",
+    "22": "Roy", "23": "Gabe", "24": "Nellie", "25": "Clark", "26": "Pete",
+    "27": "David", "28": "Robert", "29": "Jo", "30": "Hank"
+  },
+  "judge": "Kelso"
+}

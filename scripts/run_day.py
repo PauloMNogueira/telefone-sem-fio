@@ -61,6 +61,27 @@ ATTRIBUTION_COMMIT = (
 )
 ATTRIBUTION_PR = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 HOME = str(Path.home())
+TEAM = json.loads((HARNESS / "scripts" / "team.json").read_text(encoding="utf-8"))
+ROLE_LABEL = {"pt": {"implementer": "Implementador", "architect": "Arquiteto", "judge": "Juiz"},
+              "en": {"implementer": "Implementer", "architect": "Architect", "judge": "Judge"}}
+
+
+def name_for(role, day):
+    if role == "judge":
+        return TEAM["judge"]
+    return TEAM["architects" if role == "architect" else "implementers"][str(day)]
+
+
+def ensure_signature(path, role, day):
+    """Append the constitution's signature line if the agent forgot it. Returns True if added."""
+    name = name_for(role, day)
+    text = read(path)
+    if text is None:
+        return False
+    if f"— {name}" in text or f"- {name}," in text:
+        return False
+    write(path, text.rstrip() + f"\n\n— {name}, {ROLE_LABEL['en'][role]}, Day {day}\n")
+    return True
 
 
 # ---------------------------------------------------------------- helpers
@@ -180,7 +201,7 @@ def prompt_for(role, day, variant):
     name = {"implementer": "implementer", "judge": "judge"}.get(role) or {
         "day1": "architect_day1", "final": "architect_final"}.get(variant, "architect")
     text = read(HARNESS / "prompts" / f"{name}.md")
-    return text.format(day=day, total=TOTAL, next_day=day + 1, days_left=TOTAL - day)
+    return text.format(day=day, total=TOTAL, next_day=day + 1, days_left=TOTAL - day, name=name_for(role, day))
 
 
 def run_agent(role, work, day, variant, out_dir, attempt, state_dir):
@@ -436,7 +457,7 @@ def publish(pages, day, date, payload, redact, repo):
                 d = payload["diaries"].get(role)
                 if d:
                     d = dict(d, _text=redact(d[lang]))
-                parts.append(section(L[role][0], MODELS[role], d, L[role][1], lang))
+                parts.append(section(f"{name_for(role, day)} · {L[role][0]}", MODELS[role], d, L[role][1], lang))
         notes = payload.get("notes", [])
         parts.append(f"---\n\n## {L['behind']}\n")
         parts.append("\n".join(f"- {n[0 if lang == 'pt' else 1]}" for n in notes) if notes else f"- {L['none']}")
@@ -479,6 +500,8 @@ lost: {str(payload.get('lost', False)).lower()}
     days = [d for d in days if d["day"] != day]
     entry = {
         "day": day, "date": date, "lost": payload.get("lost", False),
+        "implementer": name_for("implementer", day) if 2 <= day <= TOTAL else None,
+        "architect": name_for("architect", day) if day <= TOTAL else None,
         "implementer_score": (payload["diaries"].get("implementer") or {}).get("score"),
         "architect_score": (payload["diaries"].get("architect") or {}).get("score"),
         "judge_score": (payload["diaries"].get("judge") or {}).get("score"),
@@ -578,6 +601,9 @@ def run_day(repo, state_dir, force):
             write(work / "SPEC.md", spec_received or "")
             notes.append(("O harness restaurou o SPEC.md, que o Implementador alterou (a constituição proíbe).",
                           "The harness restored SPEC.md, which the Implementer modified (forbidden by the constitution)."))
+        if ensure_signature(work / "DEVIATIONS.md", "implementer", day):
+            notes.append((f"O harness acrescentou a assinatura de {name_for('implementer', day)} no DEVIATIONS.md.",
+                          f"The harness added {name_for('implementer', day)}'s signature to DEVIATIONS.md."))
         archives[f"desvios/dia-{nn}.md"] = read(work / "DEVIATIONS.md")
         del before
 
@@ -618,6 +644,9 @@ def run_day(repo, state_dir, force):
         shutil.copytree(work / "_sealed", out_dir / "sealed", dirs_exist_ok=True)
     shutil.rmtree(work / "_sealed", ignore_errors=True)
     if variant != "final":
+        if ensure_signature(work / "SPEC.md", "architect", day):
+            notes.append((f"O harness acrescentou a assinatura de {name_for('architect', day)} no SPEC.md.",
+                          f"The harness added {name_for('architect', day)}'s signature to SPEC.md."))
         archives[f"specs/dia-{day + 1:02d}.md"] = read(work / "SPEC.md")
     archives["_raw/PROPOSALS.md"] = read(work / "PROPOSALS.md")
     archives[f"readme/dia-{nn}.md"] = read(work / "README.md") or "*(sem README / no README)*"
@@ -638,8 +667,7 @@ def run_day(repo, state_dir, force):
     # ---- Publish texts (scan before writing anything public)
     branch = f"dia-{nn}"
     payload = {
-        "title": (f"Dia {nn} de {TOTAL}", f"Day {nn} of {TOTAL}") if day != TOTAL
-        else (f"Dia {nn} de {TOTAL} · o último dia", f"Day {nn} of {TOTAL} · the last day"),
+        "title": day_title(day),
         "roles": (["implementer"] if day >= 2 else []) + ["architect"],
         "diaries": diaries, "attempts": attempts_all, "archives": archives,
         "notes": notes, "meta": meta, "pr": None,
@@ -717,9 +745,17 @@ def run_day(repo, state_dir, force):
     }
 
 
+def day_title(day):
+    nn = f"{day:02d}"
+    names = " & ".join(([name_for("implementer", day)] if day >= 2 else []) + [name_for("architect", day)])
+    if day == TOTAL:
+        return (f"Dia {nn} · {names} · o último dia", f"Day {nn} · {names} · the last day")
+    return (f"Dia {nn} · {names}", f"Day {nn} · {names}")
+
+
 def lost_day(repo, state, pages, day, today, attempts_all, diaries, redact, meta, reason):
     payload = {
-        "title": (f"Dia {day:02d} de {TOTAL} · dia perdido", f"Day {day:02d} of {TOTAL} · lost day"),
+        "title": tuple(f"{t} · {x}" for t, x in zip(day_title(day), ("dia perdido", "lost day"))),
         "roles": [r for r, _ in attempts_all],
         "diaries": diaries, "attempts": attempts_all, "archives": {},
         "notes": [reason, ("Nenhum código foi commitado hoje. O SPEC.md de ontem continua valendo.",
@@ -766,7 +802,7 @@ def judge_day(repo, state, state_dir, pages, code_work, out_dir, deadline, redac
     if not ok:
         return {"status": "judge-failed", "attempts": [a["metrics"] for a in attempts]}
     payload = {
-        "title": ("Dia 31 · O Juiz", "Day 31 · The Judge"),
+        "title": (f"Dia 31 · {TEAM['judge']}, o Juiz", f"Day 31 · {TEAM['judge']}, the Judge"),
         "roles": ["judge"], "diaries": {"judge": diary}, "attempts": [("judge", attempts)],
         "archives": {}, "notes": [], "meta": meta,
         "intro": ("> O experimento terminou. O Juiz é o único agente que viu tudo.",

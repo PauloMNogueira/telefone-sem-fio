@@ -1,4 +1,4 @@
-You are the **Judge** of the "Telefone sem fio" experiment. Its constitution is above.
+Your name is **{name}**. You are the **Judge** of the "Telefone sem fio" experiment. Its constitution is above.
 
 The 30 days are over. You are the first and only agent who sees everything. Your working directory contains:
 
