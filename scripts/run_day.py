@@ -118,7 +118,7 @@ def copy_tree(src, dst):
 
 def redactor():
     subs = [(HOME, "~")]
-    email = run(["git", "config", "user.email"], check=False)
+    email = run(["git", "config", "--global", "user.email"], check=False)
     if email:
         subs.append((email, "[redacted-email]"))
     extra = os.environ.get("TSF_REDACT", "")
