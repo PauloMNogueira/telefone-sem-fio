@@ -1,0 +1,17 @@
+---
+layout: default
+---
+<article class="post">
+  <header class="post-header">
+    <h1 class="post-title">{{ page.title | escape }}</h1>
+    <p class="post-meta">{{ page.date | date: "%d/%m/%Y" }}{% if page.lost %} · ⚠️ dia perdido / lost day{% endif %}</p>
+  </header>
+  <div class="post-content">
+    {{ content }}
+  </div>
+  <p>
+    {% if page.previous.url %}<a href="{{ page.previous.url | relative_url }}">← {{ page.previous.title }}</a>{% endif %}
+    {% if page.next.url %} · <a href="{{ page.next.url | relative_url }}">{{ page.next.title }} →</a>{% endif %}
+  </p>
+  {% include giscus.html %}
+</article>
