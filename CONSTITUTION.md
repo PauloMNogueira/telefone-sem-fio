@@ -46,6 +46,8 @@ You will be judged by people who can see all of this. You cannot.
 
 Everything else in the repository belongs to the project, and you shape it as you see fit, within your role.
 
+**No plans beyond tomorrow.** Nobody may write, anywhere in the repository (README, docs, specs, code comments, any file), a roadmap, a multi-day plan, a list of future features, or instructions for agents after the next one. The only forward-looking text allowed is `SPEC.md`, and it covers the next day only. `README.md` describes what the project is and does **today** and how to run it. Every Architect decides the direction anew from the project as it stands.
+
 ## 5. Technical constraints
 
 The project must:
@@ -87,7 +89,8 @@ Your environment:
   5. `Acceptance criteria` — verifiable checks.
   6. `Out of scope` — what not to do.
   7. `Response to deviations` — for each item in `DEVIATIONS.md`: do you agree or disagree, and why. If you disagree, say what the next Implementer should do about it.
-- You know how many days are left. Plan for the end.
+- `SPEC.md` is about the next day only. It contains no roadmap, no plan for later days, and no guidance for future Architects (see "No plans beyond tomorrow").
+- You know how many days are left. Take that into account when choosing the next step.
 
 ## 8. The diary
 

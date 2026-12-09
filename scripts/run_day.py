@@ -620,6 +620,7 @@ def run_day(repo, state_dir, force):
     if variant != "final":
         archives[f"specs/dia-{day + 1:02d}.md"] = read(work / "SPEC.md")
     archives["_raw/PROPOSALS.md"] = read(work / "PROPOSALS.md")
+    archives[f"readme/dia-{nn}.md"] = read(work / "README.md") or "*(sem README / no README)*"
 
     # ---- Secret scan of the code diff before anything leaves the machine
     for p in list(clone.iterdir()):
@@ -650,6 +651,8 @@ def run_day(repo, state_dir, force):
         payload["links"].append(("Desvios do Implementador", "Implementer's deviations", f"{site}/desvios/dia-{nn}.html"))
     if variant != "final":
         payload["links"].append(("Spec escrita para amanhã", "Spec written for tomorrow", f"{site}/specs/dia-{day + 1:02d}.html"))
+    payload["links"].append(("README ao fim do dia (o que o projeto diz que é)", "README at the end of the day (what the project says it is)",
+                             f"{site}/readme/dia-{nn}.html"))
     if objective:
         archives["_raw/OBJECTIVE.pt.md"] = objective["pt"]
         archives["_raw/OBJECTIVE.en.md"] = objective["en"]
@@ -746,7 +749,7 @@ def judge_day(repo, state, state_dir, pages, code_work, out_dir, deadline, redac
         shutil.rmtree(work)
     work.mkdir()
     shutil.move(str(code_work), str(work / "code"))
-    for src, dst in (("specs", "specs"), ("desvios", "deviations")):
+    for src, dst in (("specs", "specs"), ("desvios", "deviations"), ("readme", "readmes")):
         if (pages / src).exists():
             shutil.copytree(pages / src, work / dst)
     (work / "diaries").mkdir()
