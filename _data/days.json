@@ -1,1 +1,32 @@
-[]
+[
+  {
+    "day": 1,
+    "date": "2026-12-10",
+    "lost": false,
+    "implementer": null,
+    "architect": "Sheldon",
+    "implementer_score": null,
+    "architect_score": 0,
+    "judge_score": null,
+    "pr": "https://github.com/PauloMNogueira/telefone-sem-fio/pull/1",
+    "metrics": {
+      "architect": [
+        {
+          "model": "claude-opus-5-5",
+          "attempt": 1,
+          "exit_code": 0,
+          "timed_out": false,
+          "subtype": "success",
+          "num_turns": 13,
+          "duration_min": 2.2,
+          "cost_usd_equiv": 0.585456,
+          "input_tokens": 18,
+          "output_tokens": 13513,
+          "cache_read_tokens": 213420,
+          "cache_write_tokens": 34055,
+          "problems": []
+        }
+      ]
+    }
+  }
+]
