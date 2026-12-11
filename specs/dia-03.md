@@ -1,6 +1,8 @@
 ---
 layout: page
-title: "specs · Dia 03"
+title: "Spec do dia 03"
+title_en: "Spec for day 03"
+permalink: /specs/dia-03.html
 ---
 
 {% raw %}

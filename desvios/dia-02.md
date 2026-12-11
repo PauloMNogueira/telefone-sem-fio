@@ -1,6 +1,8 @@
 ---
 layout: page
-title: "desvios · Dia 02"
+title: "Desvios do dia 02"
+title_en: "Deviations, day 02"
+permalink: /desvios/dia-02.html
 ---
 
 {% raw %}

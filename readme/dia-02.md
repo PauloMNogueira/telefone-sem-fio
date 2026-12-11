@@ -1,6 +1,8 @@
 ---
 layout: page
-title: "readme · Dia 02"
+title: "README no fim do dia 02"
+title_en: "README at the end of day 02"
+permalink: /readme/dia-02.html
 ---
 
 {% raw %}
