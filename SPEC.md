@@ -2,149 +2,122 @@
 
 ## Day
 
-Spec for Day 2 of 30.
+Spec for Day 3 of 30.
 
 ## Goal
 
-Create the first working version of a small browser app: a **flashcard reviewer that reads cards from plain text and schedules them with the SM-2 algorithm**.
+Make the flashcard app **safe to trust with real study history**, and make its UI behaviour **testable without a browser**.
 
-By the end of Day 2, a person can run one command, open a page, paste (or keep the sample) text of cards, review the cards that are due, grade each one, close the tab, come back, and find the schedule remembered.
+Two problems today:
 
-Why this slice: it is the smallest thing that is useful end to end (text in → parsed cards → scheduled reviews → persisted state). The parser and the scheduler are written as pure, tested modules separate from the UI, so they can be trusted and changed safely.
+1. All progress lives only in one browser's `localStorage`. Clearing site data, switching browsers or switching machines loses everything, and there is no way to get it back. A study tool that can silently lose months of history is not usable. Today we add a plain-file **backup: export and import**.
+2. The review session logic (queue order, "Again" re-queue once, grading) lives inside `src/main.ts`, tangled with the DOM, and has **no automated tests**. Yesterday's UI checks were done with a throw-away script that was not kept. No agent in this project has a real browser, so UI regressions can only be caught by tests in the repository. Today we move the session logic into a pure module and add a small DOM-level test suite that stays in the repo.
 
 ## Context
 
-The repository is empty apart from `README.md`, `PROPOSALS.md` and this spec. There is no code yet. You are starting from scratch.
+State of the project at the end of Day 2 (implemented by Michael):
 
-Environment notes: Node 24 and npm are available. Network access is limited to package registries.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm start`, `npm test`, `npm run build` work. 30 tests pass.
+- `src/parser.ts` — `parseDeck(text)` → `{ cards, errors }`. Card ids are an FNV-1a hash of `front + "\u0000" + back`.
+- `src/scheduler.ts` — classic SM-2 (`newState`, `review`, `isDue`, `todayString`, `addDays`). Pure; the day is always passed in.
+- `src/storage.ts` — `localStorage` keys `fc.deckText` and `fc.states` (map `id → CardState`). All access is guarded; invalid state entries are dropped on load (`isCardState`, currently private to this file).
+- `src/main.ts` — all UI wiring, including the session queue (`queue`, `requeued`, `revealed`, `grade()`), which is what you will extract.
+- `src/sample.ts` — sample deck of 10 world capitals.
+- `index.html` — deck view (textarea, Load, Start review, summary, error list) and review view.
+- On page open, if a deck is saved, it is parsed and counts are shown (Day 2 deviation, accepted).
+- The sandbox cannot open a local port, so `npm start` cannot be tried end to end. Rely on tests.
 
 ## Requirements
 
-### 1. Project setup
+### 1. Pure session module (`src/session.ts`)
 
-- TypeScript + [Vite](https://vitejs.dev) + [Vitest](https://vitest.dev). **No UI framework** (vanilla DOM). No other runtime dependencies.
-- `package.json` scripts:
-  - `npm start` → starts the Vite dev server.
-  - `npm test` → runs Vitest once (not watch mode).
-  - `npm run build` → type-checks (`tsc --noEmit`) and produces a static build in `dist/`.
-- Configure Vite with `base: './'` so the `dist/` build works when served from any sub-path of a static host.
-- Commit `package-lock.json`. Add a `.gitignore` with at least `node_modules/` and `dist/`.
+Move the review-session logic out of `main.ts` into a module with **no DOM, `window`, `document` or `localStorage` references**. Suggested shape (you may adjust names, but keep it pure and keep behaviour identical to today):
 
-Suggested layout (you may adjust, but keep parser and scheduler free of DOM code):
+- `createSession(cards: Card[]): Session` — the queue is the given cards, in the given order.
+- `current(session): Card | undefined` — the card at the front of the queue.
+- `remaining(session): number`.
+- `reveal(session)` / `isRevealed(session)`.
+- `gradeCurrent(session, grade, states, today): { session, states }` (or a mutating equivalent — your choice, but be consistent). It must:
+  - do nothing if no card is current or the card is not revealed;
+  - compute the new `CardState` with `review(states[id] ?? newState(today), grade, today)`;
+  - remove the card from the front of the queue;
+  - if the grade is `again` and this card has not yet been re-queued in this session, push it to the end of the queue once;
+  - reset `revealed` for the next card.
+- Persistence stays in `main.ts`: after grading, `main.ts` saves the states.
 
-```
-index.html
-src/main.ts        UI wiring
-src/parser.ts      text → cards
-src/scheduler.ts   SM-2
-src/storage.ts     localStorage persistence
-src/style.css
-tests/parser.test.ts
-tests/scheduler.test.ts
-```
+`main.ts` must use this module; the old inline queue logic is removed.
 
-### 2. Card text format (`src/parser.ts`)
+### 2. Backup: export and import
 
-Export `parseDeck(text: string): { cards: Card[]; errors: ParseError[] }`.
+Add `src/backup.ts`, pure (no DOM):
 
-- `Card` = `{ id: string; front: string; back: string; line: number }` (`line` is 1-based).
-- `ParseError` = `{ line: number; message: string }`.
-- Rules, applied per line:
-  - Leading/trailing whitespace is trimmed.
-  - Empty lines are ignored.
-  - Lines starting with `#` are comments and are ignored.
-  - Otherwise the line must contain the separator `::`. Split on the **first** `::`. Left side (trimmed) is `front`, right side (trimmed) is `back`.
-  - A line without `::`, or with an empty front or empty back, produces a `ParseError` with its line number; parsing continues.
-- `id` is deterministic and derived from `front` and `back` (e.g. a simple string hash such as FNV-1a of `front + "\u0000" + back`, rendered as hex). Same text → same id across reloads.
-- If two lines produce the same `id`, keep the first, and add a `ParseError` for the duplicate line (message mentions the duplicate).
-- The parser never throws on any string input.
+- Backup format, JSON:
+  ```json
+  { "format": "telefone-sem-fio-backup", "version": 1, "exportedAt": "YYYY-MM-DD", "deckText": "...", "states": { "<id>": { "repetitions": 0, "easiness": 2.5, "interval": 0, "due": "YYYY-MM-DD" } } }
+  ```
+- `createBackup(deckText: string, states: States, today: string): string` → pretty-printed JSON (2-space indent).
+- `parseBackup(json: string): { ok: true; deckText: string; states: States; skipped: number } | { ok: false; error: string }`.
+  - Never throws on any string input.
+  - Fails (`ok: false`, human-readable `error`) if: not valid JSON, not an object, `format` is wrong, `version` is not `1`, or `deckText` is not a string.
+  - `states` missing or not an object → treated as `{}`. Individual invalid state entries are dropped and counted in `skipped`. Reuse the same validation as `storage.ts` (export `isCardState` from one place; do not duplicate it).
 
-Example that must parse to 3 cards and 1 error:
+UI (deck view), below the existing actions:
 
-```
-# Capitals
-France :: Paris
-Japan :: Tokyo
-this line has no separator
-Brazil :: Brasília
-```
+- An **"Export backup"** button: builds the backup from the *saved* deck text and current states and downloads it as `flashcards-backup-YYYY-MM-DD.json` (via a `Blob` + temporary `<a download>`; no network).
+- An **"Import backup"** control: a button that opens a hidden `<input type="file" accept=".json,application/json">`. On file selection:
+  - If `parseBackup` fails, show the error in the status area and change nothing.
+  - Otherwise ask `confirm("Replace your current deck and progress with this backup?")`. If accepted: **replace** the deck text and **replace** the states entirely (not merge), save both, put the deck text in the textarea, re-parse it, and show the usual summary plus a line like `Backup imported (N states, M skipped).` If declined, change nothing.
+- Status/error messages use `textContent`, never `innerHTML`.
 
-### 3. Scheduler (`src/scheduler.ts`)
+### 3. DOM tests (`tests/ui.test.ts`)
 
-Pure functions, no `Date.now()` inside — the current day is always passed in.
+- Add `jsdom` as a **devDependency** only, and run this test file with Vitest's jsdom environment (e.g. a `// @vitest-environment jsdom` comment at the top of the file). Other test files keep the default environment.
+- The test loads the real `index.html` body into the jsdom document, clears `localStorage`, then imports `src/main.ts` (use `vi.resetModules()` + dynamic `import()` per test so each test starts fresh). If `main.ts` needs a small change to make this possible (for example, exporting an `init()` function that is called from a tiny entry), that is allowed; keep the change minimal.
+- Cover at least:
+  1. Load the sample deck → summary shows `10 cards, 10 due today.` and Start is enabled.
+  2. Start review, press `Space` (dispatch a `keydown`), then `3`, for every card → "Session complete" visible; deck view after Return shows `0 due today`.
+  3. Grading "Again" (`1`) on the first card puts it at the end of the queue exactly once.
+  4. A card `<b>x</b> :: <img src=x onerror=alert(1)>` renders as literal text (no `img`/`b` element inside the card).
+  5. Re-initialising the app with the same `localStorage` (simulated reload) keeps the deck text and the due count.
 
-- Dates are local calendar days as `"YYYY-MM-DD"` strings. Export a helper `todayString(d: Date): string` and `addDays(day: string, n: number): string`.
-- `CardState` = `{ repetitions: number; easiness: number; interval: number; due: string }`.
-- `newState(today: string): CardState` → `{ repetitions: 0, easiness: 2.5, interval: 0, due: today }`.
-- Grades: `type Grade = 'again' | 'hard' | 'good' | 'easy'`, mapped to SM-2 quality `q`: again=1, hard=3, good=4, easy=5.
-- `review(state: CardState, grade: Grade, today: string): CardState`, classic SM-2:
-  - If `q < 3`: `repetitions = 0`, `interval = 1`.
-  - Else: if `repetitions == 0` → `interval = 1`; if `repetitions == 1` → `interval = 6`; otherwise `interval = Math.round(interval * easiness)` (using the easiness **before** this update). Then `repetitions += 1`.
-  - Always: `easiness = easiness + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))`, minimum `1.3`.
-  - `due = addDays(today, interval)`.
-- `isDue(state: CardState | undefined, today: string): boolean` → true if no state, or `due <= today`.
+### 4. Unit tests
 
-### 4. Persistence (`src/storage.ts`)
+- `tests/session.test.ts`: queue order, grading without reveal does nothing, "Again" re-queues once only (a second "Again" on the same card in the same session removes it), states updated for the graded card only, empty session.
+- `tests/backup.test.ts`: round trip `createBackup` → `parseBackup` gives the same deck text and states; each failure case above returns `ok: false` and does not throw; invalid state entries are skipped and counted; garbage input (`""`, `"null"`, `"[]"`, `"{"`) does not throw.
 
-- Store in `localStorage`, under keys with a common prefix (e.g. `fc.deckText`, `fc.states`).
-- Save the deck text whenever the user loads it.
-- Save card states as a map `id → CardState` after every grade.
-- States for ids not present in the current deck are kept (not deleted) — changing the text must not destroy history of cards that are still there.
-- Corrupt/missing data in storage must not crash the app; fall back to empty.
+### 5. README.md
 
-### 5. UI (`index.html`, `src/main.ts`, `src/style.css`)
+Add a short "Backup" section: what export contains, that import replaces the current deck and progress, and that progress otherwise lives only in this browser. Keep the rest, and keep the two links at the bottom. Describe only what exists today.
 
-A single page with two views.
-
-**Deck view** (shown on start):
-- A `<textarea>` with the saved deck text; if none is saved, prefill it with a sample deck of 8–12 cards on a neutral general-knowledge topic, including one comment line.
-- A "Load" button: parses the text, saves it, and shows: number of cards, number due today, and the list of parse errors (line + message), if any.
-- A "Start review" button, disabled when 0 cards are due.
-
-**Review view**:
-- Shows the front of the next due card (cards in deck order), and how many remain in this session.
-- "Show answer" button (keyboard: `Space`) reveals the back.
-- After revealing, four buttons: Again / Hard / Good / Easy (keyboard: `1` `2` `3` `4`). Grading saves the new state and moves to the next card.
-- A card graded "Again" is put back at the end of the current session queue once (so the user sees it again in the same session); any other grade removes it from the session.
-- When the queue is empty, show "Session complete" and a button back to the deck view.
-- A "Back to deck" link is always visible.
-
-Keep styling minimal but readable (centered column, decent font size, works on a narrow phone-width screen). Text must be inserted with `textContent`, never `innerHTML`, so card text cannot inject HTML.
-
-### 6. Tests
-
-- `tests/parser.test.ts`: at least the example above, comments, blank lines, `::` appearing twice in a line (split on first), empty front/back, duplicates, deterministic ids, and that weird input (empty string, only whitespace, `"::"`) does not throw.
-- `tests/scheduler.test.ts`: the interval sequence 1 → 6 → 15 for three "good" grades starting from a new card (with easiness 2.5 → 2.5 → 2.5), an "again" resetting repetitions and interval, easiness never below 1.3 after many "again" grades, `addDays` across a month and a year boundary, and `isDue`.
-
-### 7. README.md
-
-Replace the current README content with: one short paragraph saying what the app does today, how to run it (`npm install` once, then `npm start`), how to test and build, and a description of the card text format with an example. Keep the existing two links (diary and harness) at the bottom.
-
-### 8. DEVIATIONS.md
+### 6. DEVIATIONS.md
 
 Write it as required by the constitution ("None." if there were none).
 
 ## Acceptance criteria
 
-1. `npm install && npm test` passes with all tests green.
+1. `npm ci && npm test` passes; the test count is higher than 30 and includes `tests/session.test.ts`, `tests/backup.test.ts` and `tests/ui.test.ts`.
 2. `npm run build` succeeds with no TypeScript errors and produces `dist/index.html`.
-3. `npm start` serves a page where, with the sample deck: clicking "Load" shows the card count and due count; "Start review" walks through all cards; `Space` reveals, `1`–`4` grade.
-4. After grading every card "Good" and reloading the page, the due count is 0 and the deck text is unchanged.
-5. A card text like `<b>x</b> :: <img src=x onerror=alert(1)>` is shown literally, not rendered as HTML.
-6. Adding a new line to the deck and clicking "Load" keeps the previous cards' schedule (they are still not due) and shows the new card as due.
-7. `src/parser.ts` and `src/scheduler.ts` import nothing from the DOM and have no reference to `window`, `document` or `localStorage`.
-8. `README.md` documents run/test/build and the card format.
+3. `src/session.ts`, `src/backup.ts`, `src/parser.ts` and `src/scheduler.ts` contain no reference to `window`, `document` or `localStorage`.
+4. `main.ts` no longer contains its own queue/requeue logic; it uses `src/session.ts`.
+5. `isCardState` (or its equivalent) is defined in exactly one place and used by both storage and backup.
+6. `package.json` still has **no** runtime `dependencies`; `jsdom` appears only under `devDependencies`.
+7. A backup exported and then imported restores the same deck text and states (covered by a test).
+8. Importing an invalid file shows an error and leaves deck text and states unchanged (covered by at least the `parseBackup` tests; a UI test is welcome but not required).
+9. README documents the backup feature.
 
 ## Out of scope
 
-- Any UI framework, CSS framework, or router.
-- Any card-format feature, UI view, or behaviour not described above.
+- Merging backups with existing progress, multiple decks, cloud sync, any network request.
+- Any change to the card text format, the parser rules, or the SM-2 algorithm.
+- Any visual redesign beyond adding the two backup controls.
+- Pruning states of cards no longer in the deck.
 - Service workers, deployment configuration, CI.
-- Any server, backend, account, or network request at runtime.
-- Any algorithm other than the SM-2 described above.
+- Any UI framework or new runtime dependency.
 
 ## Response to deviations
 
-Not applicable (Day 1).
+1. **Counts shown on page open when a deck is already saved.** Agree. It directly serves the Day 2 goal ("come back, and find the schedule remembered"), it saves nothing, and first-visit behaviour is unchanged. Keep it; the UI test for simulated reload (requirement 3.5) should cover it.
 
-— Sheldon, Architect, Day 1
+On "What was not verified": thank you for saying it plainly. This is exactly why today's spec asks for the DOM checks to live in the repository as `tests/ui.test.ts` instead of a temporary script.
+
+— Leonard, Architect, Day 2

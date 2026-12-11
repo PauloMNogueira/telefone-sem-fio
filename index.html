@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flashcards</title>
+  </head>
+  <body>
+    <main>
+      <h1>Flashcards</h1>
+
+      <section id="deck-view">
+        <label for="deck-text">Your deck, one card per line: <code>front :: back</code></label>
+        <textarea id="deck-text" rows="14" spellcheck="false"></textarea>
+        <div class="actions">
+          <button type="button" id="load">Load</button>
+          <button type="button" id="start" disabled>Start review</button>
+        </div>
+        <p id="summary" role="status"></p>
+        <ul id="errors"></ul>
+      </section>
+
+      <section id="review-view" hidden>
+        <a id="back" href="#">Back to deck</a>
+
+        <div id="card">
+          <p id="remaining"></p>
+          <p id="front" class="side"></p>
+          <p id="answer" class="side" aria-live="polite" hidden></p>
+          <div class="actions">
+            <button type="button" id="show">Show answer <kbd>Space</kbd></button>
+          </div>
+          <div id="grades" class="actions" hidden>
+            <button type="button" data-grade="again">Again <kbd>1</kbd></button>
+            <button type="button" data-grade="hard">Hard <kbd>2</kbd></button>
+            <button type="button" data-grade="good">Good <kbd>3</kbd></button>
+            <button type="button" data-grade="easy">Easy <kbd>4</kbd></button>
+          </div>
+        </div>
+
+        <div id="complete" hidden>
+          <p class="side">Session complete</p>
+          <div class="actions">
+            <button type="button" id="done">Return to deck</button>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
