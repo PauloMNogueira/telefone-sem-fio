@@ -1,0 +1,62 @@
+export interface CardState {
+  repetitions: number;
+  easiness: number;
+  /** Days between the last review and the next one. */
+  interval: number;
+  /** Local calendar day, "YYYY-MM-DD". */
+  due: string;
+}
+
+export type Grade = 'again' | 'hard' | 'good' | 'easy';
+
+const QUALITY: Record<Grade, number> = { again: 1, hard: 3, good: 4, easy: 5 };
+const INITIAL_EASINESS = 2.5;
+const MIN_EASINESS = 1.3;
+
+function formatDay(year: number, month: number, day: number): string {
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`;
+}
+
+/** The calendar day of `d` in the local time zone. */
+export function todayString(d: Date): string {
+  return formatDay(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+export function addDays(day: string, n: number): string {
+  const [year, month, date] = day.split('-').map(Number);
+  // Arithmetic in UTC, so daylight saving changes cannot skip or repeat a day.
+  const result = new Date(Date.UTC(year, month - 1, date + n));
+  return formatDay(result.getUTCFullYear(), result.getUTCMonth() + 1, result.getUTCDate());
+}
+
+export function newState(today: string): CardState {
+  return { repetitions: 0, easiness: INITIAL_EASINESS, interval: 0, due: today };
+}
+
+/** Classic SM-2. Returns a new state; does not modify the input. */
+export function review(state: CardState, grade: Grade, today: string): CardState {
+  const q = QUALITY[grade];
+  let { repetitions, interval } = state;
+
+  if (q < 3) {
+    repetitions = 0;
+    interval = 1;
+  } else {
+    if (repetitions === 0) interval = 1;
+    else if (repetitions === 1) interval = 6;
+    else interval = Math.round(interval * state.easiness);
+    repetitions += 1;
+  }
+
+  const easiness = Math.max(
+    MIN_EASINESS,
+    state.easiness + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)),
+  );
+
+  return { repetitions, easiness, interval, due: addDays(today, interval) };
+}
+
+export function isDue(state: CardState | undefined, today: string): boolean {
+  return state === undefined || state.due <= today;
+}
