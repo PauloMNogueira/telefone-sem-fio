@@ -437,6 +437,22 @@ def metrics_table(entries, lang):
     return "\n".join(rows)
 
 
+ARCHIVE_TITLES = {
+    "specs": ("Spec do dia {n}", "Spec for day {n}"),
+    "desvios": ("Desvios do dia {n}", "Deviations, day {n}"),
+    "readme": ("README no fim do dia {n}", "README at the end of day {n}"),
+}
+
+
+def archive_page(name, body):
+    """Rendered archive page (specs/desvios/readme) with an explicit .html permalink."""
+    folder, stem = name.rsplit(".", 1)[0].split("/", 1)
+    n = stem.replace("dia-", "")
+    pt, en = ARCHIVE_TITLES.get(folder, (stem, stem))
+    return (f"---\nlayout: page\ntitle: \"{pt.format(n=n)}\"\ntitle_en: \"{en.format(n=n)}\"\n"
+            f"permalink: /{folder}/{stem}.html\n---\n\n{{% raw %}}\n{body}\n{{% endraw %}}\n")
+
+
 def publish(pages, day, date, payload, redact, repo):
     """Write the post and archives into the gh-pages clone."""
     nn = f"{day:02d}"
@@ -469,9 +485,7 @@ def publish(pages, day, date, payload, redact, repo):
         if name.startswith("_raw/"):
             write(pages / name, redact(text))
         else:  # rendered page, e.g. specs/dia-05.md
-            title = name.rsplit(".", 1)[0].replace("/", " · ").replace("dia-", "Dia ")
-            write(pages / name, f"---\nlayout: page\ntitle: \"{title}\"\n---\n\n{{% raw %}}\n"
-                  f"{liquid_safe(redact(text))}\n{{% endraw %}}\n")
+            write(pages / name, archive_page(name, liquid_safe(redact(text))))
 
     # post: one block per language, switched by the flag buttons on the site
     labels = {
