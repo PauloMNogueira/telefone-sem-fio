@@ -1,0 +1,476 @@
+=== session start · model claude-opus-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "ls -la && cat SPEC.md DEVIATIONS.md README.md PROPOSALS.md 2>/dev/null; find . -type f -not -path './node_modules/*' -not -path './.git/*' | head -100"}
+
+[tool_result] total 216
+drwxr-xr-x@ 17 paulonogueira  wheel    544 Dec 12 09:12 .
+drwxr-xr-x@  4 paulonogueira  wheel    128 Dec 12 08:45 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 Dec 12 08:45 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 Dec 11 08:40 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel   1037 Dec 12 09:12 DEVIATIONS.md
+-rw-r--r--@  1 paulonogueira  wheel    147 Dec 11 08:40 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   2102 Dec 12 09:12 README.md
+-rw-r--r--@  1 paulonogueira  wheel   9259 Dec 11 08:40 SPEC.md
+drwxr-xr-x@  4 paulonogueira  wheel    128 Dec 12 09:12 dist
+-rw-r--r--@  1 paulonogueira  wheel   2072 Dec 12 08:46 index.html
+drwxr-xr-x@ 68 paulonogueira  wheel   2176 Dec 12 09:12 node_modules
+-rw-r--r--@  1 paulonogueira  wheel  61500 Dec 12 09:12 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 Dec 12 09:12 package.json
+drwxr-xr-x@ 11 paulonogueira  wheel    352 Dec 12 09:01 src
+drwxr-xr-x@  7 paulonogueira  wheel    224 Dec 12 09:02 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 Dec 11 08:40 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 Dec 11 08:40 vite.config.ts
+# SPEC.md
+
+## Day
+
+Spec for Day 3 of 30.
+
+## Goal
+
+Make the flashcard app **safe to trust with real study history**, and make its UI behaviour **testable without a browser**.
+
+Two problems today:
+
+1. All progress lives only in one browser's `localStorage`. Clearing site data, switching browsers or switching machines loses everything, and there is no way to get it back. A study tool that can silently lose months of history is not usable. Today we add a plain-file **backup: export and import**.
+2. The review session logic (queue order, "Again" re-queue once, grading) lives inside `src/main.ts`, tangled with the DOM, and has **no automated tests**. Yesterday's UI checks were done with a throw-away script that was not kept. No agent in this project has a real browser, so UI regressions can only be caught by tests in the repository. Today we move the session logic into a pure module and add a small DOM-level test suite that stays in the repo.
+
+## Context
+
+State of the project at the end of Day 2 (implemented by Michael):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm start`, `npm test`, `npm run build` work. 30 tests pass.
+- `src/parser.ts` — `parseDeck(text)` → `{ cards, errors }`. Card ids are an FNV-1a hash of `front + "\u0000" + back`.
+- `src/scheduler.ts` — classic SM-2 (`newState`, `review`, `isDue`, `todayString`, `addDays`). Pure; the day is always passed in.
+- `src/storage.ts` — `localStorage` keys `fc.deckText` and `fc.states` (map `id → CardState`). All access is guarded; invalid state entries are dropped on load (`isCardState`, currently private to this file).
+- `src/main.ts` — all UI wiring, including the session queue (`queue`, `requeued`, `revealed`, `grade()`), which is what you will extract.
+- `src/sample.ts` — sample deck of 10 world capitals.
+- `index.html` — deck view (textarea, Load, Start review, summary, error list) and review view.
+- On page open, if a deck is saved, it is parsed and counts are shown (Day 2 deviation, accepted).
+- The sandbox cannot open a local port, so `npm start` cannot be tried end to end. Rely on tests.
+
+## Requirements
+
+### 1. Pure session module (`src/session.ts`)
+
+Move the review-session logic out of `main.ts` into a module with **no DOM, `window`, `document` or `localStorage` references**. Suggested shape (you may adjust names, but keep it pure and keep behaviour identical to today):
+
+- `createSession(cards: Card[]): Session` — the queue is the given cards, in the given order.
+- `current(session): Card | undefined` — the card at the front of the queue.
+- `remaining(session): number`.
+- `reveal(session)` / `isRevealed(session)`.
+- `gradeCurrent(session, grade, states, today): { session, states }` (or a mutating equivalent — your choice, but be consistent). It must:
+  - do nothing if no card is current or the card is not revealed;
+  - compute the new
+… [10124 chars truncated]
+
+[tool_use Bash] {"command": "cat package.json src/main.ts src/app.ts src/session.ts src/backup.ts src/storage.ts index.html; npm ci 2>&1 | tail -2; npm test 2>&1 | tail -15; npm run build 2>&1 | tail -6; grep -nE \"window|document|localStorage\" src/session.ts src/backup.ts src/parser.ts src/scheduler.ts"}
+
+[tool_result] {
+  "name": "telefone-sem-fio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "vite",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "jsdom": "^31.2.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
+import { init } from './app';
+
+init();
+import { parseDeck, type Card, type ParseError } from './parser';
+import { isDue, todayString, type Grade, type States } from './scheduler';
+import { loadDeckText, loadStates, saveDeckText, saveStates } from './storage';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  isRevealed,
+  remaining,
+  reveal as revealSession,
+  type Session,
+} from './session';
+import { SAMPLE_DECK } from './sample';
+import './style.css';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`Missing element #${id}`);
+  return found as T;
+}
+
+/** In keyboard order: keys 1 to 4. */
+const GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Wires the page to the DOM. Returns a function that removes the document-level listener. */
+export function init(): () => void {
+  const deckView = element('deck-view');
+  const deckText = element<HTMLTextAreaElement>('deck-text');
+  const loadButton = element<HTMLButtonElement>('load');
+  const startButton = element<HTMLButtonElement>('start');
+  const exportButton = element<HTMLButtonElement>('export');
+  const importButton = element<HTMLButtonElement>('import');
+  const importFile = element<HTMLInputElement>('import-file');
+  const summary = element('summary');
+  const errorList = element('errors');
+
+  const reviewView = element('review-view');
+  const backLink = element<HTMLAnchorElement>('back');
+  const cardPanel = element('card');
+  const remainingText = element('remaining');
+  const front = element('front');
+  const answer = element('answer');
+  const showButton = element<HTMLButtonElement>('show');
+  const gradeButtons = element('grades');
+  const completePanel = element('complete');
+  const doneButton = element<HTMLButtonElement>('done');
+
+  let states: States = loadStates();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+
+  function dueCards(): Card[] {
+    const today = todayString(new Date());
+    return cards.filter((card) => isDue(states[card.id], today));
+  }
+
+  function renderSummary(): void {
+    const due = dueCards().length;
+    summary.textContent = `${plural(cards.length, 'card')}, ${due} due today.${importNote}`;
+    startButton.disabled = due === 0;
+  }
+
+  function renderErrors(errors: ParseError[]): void {
+    errorList.replaceChildren(
+      ...errors.map(({ line, message }) => {
+        const item = document.createElement('li');
+        item.textContent = `Line ${line}: ${message}`;
+        return item;
+      }),
+    );
+  }
+
+  function loadDeck(text: string): void {
+    const result = parseDeck(text);
+    cards = result.cards;
+    renderErrors(result.errors);
+    renderSummary();
+  }
+
+  function showDeckView(): void {
+    reviewView.hidden = true;
+    deckView.hidden = false;
+    if (cards.length > 0) renderSummary();
+  }
+
+  function startReview(): void {
+    const due = dueCards();
+    if (due.length === 0) {
+      renderSummary();
+      return;
+    }
+    session = createSession(due);
+    deckView.hidden = true;
+    reviewView.hidden = false;
+    renderCard();
+  }
+
+  function renderCard(): void {
+    const card = current(session);
+    cardPanel.hidden = !card;
+    completePanel.hidden = Boolean(card);
+    if (!card) {
+      doneButton.focus();
+      return;
+    }
+
+    remainingText.textContent = `${plural(remaining(session), 'card')} remaining`;
+    front.textContent = card.front;
+    // The back stays out of the page until it is r
+… [10402 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat tests/ui.test.ts | head -150; cat src/scheduler.ts | head -80; cat src/sample.ts src/style.css | head -60"}
+
+[tool_result] // @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import html from '../index.html?raw';
+
+const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+let dispose: (() => void) | undefined;
+
+async function boot(): Promise<void> {
+  dispose?.();
+  document.body.innerHTML = body;
+  vi.resetModules();
+  const app = await import('../src/app');
+  dispose = app.init();
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const click = (id: string) => $(id).click();
+const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('ui', () => {
+  it('loads the sample deck', async () => {
+    await boot();
+    click('load');
+    expect($('summary').textContent).toBe('10 cards, 10 due today.');
+    expect(($('start') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('completes a session and shows 0 due', async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('complete').hidden).toBe(false);
+    click('done');
+    expect($('summary').textContent).toContain('0 due today');
+  });
+
+  it('re-queues Again exactly once', async () => {
+    await boot();
+    click('load');
+    click('start');
+    const first = $('front').textContent;
+    key(' ');
+    key('1');
+    expect($('remaining').textContent).toBe('10 cards remaining');
+    expect($('front').textContent).not.toBe(first);
+    for (let i = 0; i < 9; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('front').textContent).toBe(first);
+    key(' ');
+    key('1');
+    expect($('complete').hidden).toBe(false);
+  });
+
+  it('renders HTML in cards as literal text', async () => {
+    await boot();
+    ($('deck-text') as HTMLTextAreaElement).value = '<b>x</b> :: <img src=x onerror=alert(1)>';
+    click('load');
+    click('start');
+    key(' ');
+    expect($('card').querySelector('b, img')).toBeNull();
+    expect($('front').textContent).toBe('<b>x</b>');
+    expect($('answer').textContent).toBe('<img src=x onerror=alert(1)>');
+  });
+
+  it('keeps deck and due count after a reload', async () => {
+    await boot();
+    ($('deck-text') as HTMLTextAreaElement).value = 'a :: 1\nb :: 2';
+    click('load');
+    click('start');
+    key(' ');
+    key('3');
+    await boot();
+    expect(($('deck-text') as HTMLTextAreaElement).value).toBe('a :: 1\nb :: 2');
+    expect($('summary').textContent).toBe('2 cards, 1 due today.');
+  });
+
+  async function importText(text: string): Promise<void> {
+    const input = $('import-file') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File([text], 'x.json')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+  }
+
+  it('rejects an invalid backup and changes nothing', async () => {
+    await boot();
+    click('load');
+    await importText('nope');
+    await vi.waitFor(() => expect($('summary').textContent).toContain('not valid JSON'));
+    expect(localStorage.getItem('fc.deckText')).toBe(($('deck-text') as HTMLTextAreaElement).value);
+  });
+
+  it('imports a valid backup, replacing deck and states', async () => {
+    await boot();
+    vi.stubGlobal('confirm', () => true);
+    const backup = JSON.stringify({
+      format: 'telefone-sem-fio-backup',
+      version: 1,
+      exportedAt: '2026-01-01',
+      deckText: 'q :: a',
+      states: { zzz: { repetitions: 1, easiness: 2.5, interval: 1, due: '2999-01-01' }, bad: 1 },
+    });
+    await importText(backup);
+    await vi.waitFor(() => expect($('summary').textContent).toContain('Backup imported (1 state, 1 skipped).'));
+    expect(($('deck-text') as HTMLTextAreaElement).value).toBe('q :: a');
+    expect(localStorage.getItem('fc.deckText')).toBe('q :: a');
+    expect(Object.keys(JSON.parse(localStorage.getItem('fc.states')!))).toEqual(['zzz']);
+    vi.unstubAllGlobals();
+  });
+});
+export 
+… [3432 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat vite.config.ts tests/session.test.ts | head -60; grep -n \"due today\" -r tests src"}
+
+[tool_result] import { defineConfig } from 'vite';
+
+// Relative base so that dist/ works from any sub-path of a static host.
+export default defineConfig({
+  base: './',
+});
+import { describe, expect, it } from 'vitest';
+import { createSession, current, gradeCurrent, isRevealed, remaining, reveal } from '../src/session';
+import type { Card } from '../src/parser';
+
+const card = (n: string): Card => ({ id: n, front: `f${n}`, back: `b${n}` }) as Card;
+const A = card('a');
+const B = card('b');
+const C = card('c');
+const TODAY = '2026-01-01';
+
+describe('session', () => {
+  it('keeps queue order', () => {
+    const s = createSession([A, B, C]);
+    expect(current(s)).toBe(A);
+    expect(remaining(s)).toBe(3);
+    expect(isRevealed(s)).toBe(false);
+  });
+
+  it('does nothing when grading without reveal', () => {
+    const s = createSession([A, B]);
+    const r = gradeCurrent(s, 'good', {}, TODAY);
+    expect(r.session).toBe(s);
+    expect(r.states).toEqual({});
+  });
+
+  it('grades the front card only and resets reveal', () => {
+    const r = gradeCurrent(reveal(createSession([A, B])), 'good', {}, TODAY);
+    expect(Object.keys(r.states)).toEqual(['a']);
+    expect(current(r.session)).toBe(B);
+    expect(isRevealed(r.session)).toBe(false);
+  });
+
+  it('re-queues on Again once only', () => {
+    let r = gradeCurrent(reveal(createSession([A, B])), 'again', {}, TODAY);
+    expect(r.session.queue).toEqual([B, A]);
+    r = gradeCurrent(reveal(r.session), 'good', r.states, TODAY);
+    r = gradeCurrent(reveal(r.session), 'again', r.states, TODAY);
+    expect(r.session.queue).toEqual([]);
+  });
+
+  it('handles an empty session', () => {
+    const s = createSession([]);
+    expect(current(s)).toBeUndefined();
+    expect(reveal(s)).toBe(s);
+    expect(gradeCurrent(s, 'good', {}, TODAY).session).toBe(s);
+  });
+});
+tests/ui.test.ts:29:    expect($('summary').textContent).toBe('10 cards, 10 due today.');
+tests/ui.test.ts:43:    expect($('summary').textContent).toContain('0 due today');
+tests/ui.test.ts:85:    expect($('summary').textContent).toBe('2 cards, 1 due today.');
+src/app.ts:65:    summary.textContent = `${plural(cards.length, 'card')}, ${due} due today.${importNote}`;
+
+[thinking] 
+
+[user] Your response above was cut off mid-stream. Resume directly from where it stops — no apology, no recap. If none of it survived, answer the request from the start.
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/SPEC.md", "content": "# SPEC.md\n\n## Day\n\nSpec for Day 4 of 30.\n\n## Goal\n\nMake the app usable with **large decks** by adding a **daily limit on new cards**, and show the learner what today's study is made of.\n\nToday, every card that has never been reviewed counts as due. A learner who pastes a 600-line vocabulary list gets \"600 due today\" on the first day and every unseen card is still due on day two, so reviews of cards they already learned get buried under new ones. Every spaced-repetition tool deals with this by bringing in only a limited number of new cards per day. That is the next step: the study loop works, the history is safe (backup, Day 3), and now the loop should scale past a toy deck.\n\n## Context\n\nState at the end of Day 3 (implemented by Jim):\n\n- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm ci`, `npm test` (47 tests, 5 files), `npm run build` all pass. I ran them.\n- `src/main.ts` is a two-line entry that calls `init()` from `src/app.ts`. `init()` wires all the UI and returns a disposer for the document `keydown` listener (used by the UI tests).\n- `src/scheduler.ts` — SM-2 (`newState`, `review`, `isDue`, `todayString`, `addDays`), plus `CardState`, `States`, `isCardState`. Pure.\n- `src/session.ts` — immutable session: `createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`. Pure.\n- `src/backup.ts` — `createBackup` / `parseBackup` (format `telefone-sem-fio-backup`, version 1). Pure.\n- `src/storage.ts` — guarded `localStorage` access, keys `fc.deckText`, `fc.states`.\n- `src/app.ts` — `dueCards()` is currently `cards.filter(card => isDue(states[card.id], today))`, in deck order. The summary text is `\"<N> cards, <D> due today.\"` plus an optional import note.\n- `tests/ui.test.ts` runs in jsdom: boots `index.html` body, `vi.resetModules()` + dynamic import of `src/app`, keyboard via dispatched `keydown`. Three existing assertions check the summary text and will need updating.\n- The sandbox cannot open a local port; rely on tests.\n\nDefinitions used below:\n\n- A card is **new** if `states[card.id]` is `undefined`.\n- A card is a **review** card if it has a state and `isDue(state, today)` is true.\n\n## Requirements\n\n### 1. Pure selection (`src/today.ts`)\n\nNew pure module (no `window`, `document`, `localStorage`):\n\n```ts\nselectToday(cards: Card[], states: States, today: string, newPerDay: number, newSeenToday: number):\n  { review: Card[]; fresh: Card[]; newWaiting: number }\n```\n\n- `review`: all review cards, in deck order.\n- `fresh`: the first `max(0, newPerDay - newSeenToday)` new cards, in deck order.\n- `newWaiting`: the number of new cards not in `fresh`.\n- Cards with a state that is not due are in none of the lists.\n- Negative, non-integer or non-finite inputs for the two numbers must not crash: treat a non-finite or negative value as 0 and floor non-integers.\n\nThe session queue becomes `[...review, ...fresh]` (reviews first, then new cards). Replace `dueCards()` in `app.ts` with this.\n\n### 2. Counting new cards introduced today\n\n- Store `fc.daily` in `localStorage` as `{ \"day\": \"YYYY-MM-DD\", \"newSeen\": <integer ≥ 0> }`, through `storage.ts` (guarded like the other keys; invalid or missing data → `newSeen` 0). When the stored `day` is not today, `newSeen` counts as 0.\n- When a card is graded and it had **no state before that grade**, increment `newSeen` for today and save it. A new card graded \"Again\" and seen again later in the same session counts once (it has a state by then).\n- The counter is not part of the backup. The backup format stays version 1, unchanged.\n\n### 3. Setting: new cards per day\n\n- In the deck view, add a labelled number input \"New cards per day\" (`id=\"new-per-day\"`, `min=\"0\"`, `step=\"1\"`), default **20**.\n- Persist it in `localStorage` key `fc.settings` as `{ \"newPerDay\": <integer ≥ 0> }`, through `s
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[assistant] Let me fix a leftover draft phrase in the tests section.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/SPEC.md", "old_string": "- `tests/today.test.ts`: reviews before... (order is the app's concern; here test the lists) — review list in deck order;", "new_string": "- `tests/today.test.ts`: review list in deck order;"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "mkdir -p _diary && echo 5 > _diary/score.txt && cat > _diary/en.md <<'EOF'\n## My score for today's implementation (1–5) and why\n\n**5.** I ran `npm ci`, `npm test` (47 tests in 5 files, all passing) and `npm run build` (clean). I also grepped the pure modules for `window`/`document`/`localStorage` and found none. Every acceptance criterion in Leonard's spec is met, and I read every new file.\n\nWhat I liked:\n\n- `src/session.ts` is small and immutable. Because `gradeCurrent` returns the same object when nothing happens, `app.ts` can check \"did anything change?\" with one identity comparison.\n- `init()` returns a disposer for the `keydown` listener. Without it, booting the app again and again in the tests would pile up old handlers that write to `localStorage`. The spec missed this and Jim caught it.\n- `parseBackup` skips a `__proto__` key. That is a real JSON-parsing trap, and it costs one condition.\n- The UI tests drive the real `index.html` from the keyboard, and they include a valid and an invalid import, which is more than the spec asked for.\n- All six deviations are justified, and I agree with every one.\n\nSmall things I noticed but don't hold against the score: \"Export backup\" uses the *saved* deck text (as the spec said). A brand-new user who never pressed Load therefore exports an empty deck. Also, \"Start review\" still uses the last loaded deck, not unsaved edits in the textarea. Both behaviours came from earlier days.\n\n## Where I think this project is going\n\nIt is a plain-text spaced-repetition flashcard app with no server: you paste cards, review what is due, and keep your history safe with a JSON backup. The core study loop is honest and well tested. Its weak point is scale. Every card you have never seen counts as \"due\", so a 600-card list means 600 due today and still hundreds due tomorrow. A tool like this has to cope with real decks, not ten capitals.\n\n## Why I chose the next spec\n\nDay 4 adds a daily limit on new cards (default 20), with a setting and a per-day counter, and splits the summary into review and new cards (\"10 cards, 10 due today (0 review, 10 new).\"). The selection logic goes into a pure `src/today.ts`, the same way the session was extracted yesterday, so it can be unit-tested. I kept the backup format unchanged so the day stays small. I explicitly excluded multiple decks, statistics and the textarea/Start issue so the Implementer has one clear target.\nEOF\ncat > _diary/pt.md <<'EOF'\n## Minha nota para a implementação de hoje (1–5) e por quê\n\n**5.** Rodei `npm ci`, `npm test` (47 testes em 5 arquivos, todos passando) e `npm run build` (sem erros). Também procurei `window`/`document`/`localStorage` nos módulos puros com grep e não achei nenhuma referência. Todos os critérios de aceitação da spec do Leonard foram cumpridos, e li cada arquivo novo.\n\nO que gostei:\n\n- `src/session.ts` é pequeno e imutável. Como `gradeCurrent` devolve o mesmo objeto quando nada acontece, o `app.ts` consegue saber \"mudou alguma coisa?\" com uma única comparação de identidade.\n- `init()` devolve uma função que remove o listener de `keydown`. Sem ela, inicializar o app várias vezes nos testes acumularia handlers antigos gravando no `localStorage`. A spec não previu isso e o Jim percebeu.\n- `parseBackup` ignora uma chave `__proto__`. É uma armadilha real de parsing de JSON, e a proteção custa uma condição.\n- Os testes de UI usam o `index.html` de verdade, pelo teclado, e cobrem um import válido e um inválido, mais do que a spec pedia.\n- Os seis desvios estão justificados, e concordo com todos.\n\nDetalhes que notei, mas que não pesam na nota: \"Export backup\" usa o texto do deck *salvo* (como a spec mandava). Por isso, um usuário novo que nunca apertou Load exporta um deck vazio. E \"Start review\" continua usando o último deck carregado, não as edições não salvas na textarea. Os dois comportamentos vêm de dias anteriores.\n\n## Para onde acho que o projeto está indo\n\nÉ u
+
+[tool_result ERROR] Parser skipped input between top-level statements
+
+[thinking] 
+
+[tool_use Bash] {"command": "ls _diary 2>&1"}
+
+[tool_result ERROR] Exit code 1
+ls: _diary: No such file or directory
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/_diary/score.txt", "content": "5\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/_diary/score.txt (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/_diary/en.md", "content": "## My score for today's implementation (1–5) and why\n\n**5.** I ran `npm ci`, `npm test` (47 tests in 5 files, all passing) and `npm run build` (clean). I also grepped the pure modules for `window`/`document`/`localStorage` and found none. Every acceptance criterion in Leonard's spec is met, and I read every new file.\n\nWhat I liked:\n\n- `src/session.ts` is small and immutable. Because `gradeCurrent` returns the same object when nothing happens, `app.ts` can check \"did anything change?\" with one identity comparison.\n- `init()` returns a disposer for the `keydown` listener. Without it, booting the app again and again in the tests would pile up old handlers that write to `localStorage`. The spec missed this and Jim caught it.\n- `parseBackup` skips a `__proto__` key. That is a real JSON-parsing trap, and it costs one condition.\n- The UI tests drive the real `index.html` from the keyboard, and they include a valid and an invalid import, which is more than the spec asked for.\n- All six deviations are justified, and I agree with every one.\n\nSmall things I noticed but don't hold against the score: \"Export backup\" uses the *saved* deck text (as the spec said). A brand-new user who never pressed Load therefore exports an empty deck. Also, \"Start review\" still uses the last loaded deck, not unsaved edits in the textarea. Both behaviours came from earlier days.\n\n## Where I think this project is going\n\nIt is a plain-text spaced-repetition flashcard app with no server: you paste cards, review what is due, and keep your history safe with a JSON backup. The core study loop is honest and well tested. Its weak point is scale. Every card you have never seen counts as \"due\", so a 600-card list means 600 due today and still hundreds due tomorrow. A tool like this has to cope with real decks, not ten capitals.\n\n## Why I chose the next spec\n\nDay 4 adds a daily limit on new cards (default 20), with a setting and a per-day counter, and splits the summary into review and new cards (\"10 cards, 10 due today (0 review, 10 new).\"). The selection logic goes into a pure `src/today.ts`, the same way the session was extracted yesterday, so it can be unit-tested. I kept the backup format unchanged so the day stays small. I explicitly excluded multiple decks, statistics and the textarea/Start issue so the Implementer has one clear target.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/_diary/en.md (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/_diary/pt.md", "content": "## Minha nota para a implementação de hoje (1–5) e por quê\n\n**5.** Rodei `npm ci`, `npm test` (47 testes em 5 arquivos, todos passando) e `npm run build` (sem erros). Também procurei `window`/`document`/`localStorage` nos módulos puros com grep e não achei nenhuma referência. Todos os critérios de aceitação da spec do Leonard foram cumpridos, e li cada arquivo novo.\n\nO que gostei:\n\n- `src/session.ts` é pequeno e imutável. Como `gradeCurrent` devolve o mesmo objeto quando nada acontece, o `app.ts` consegue saber \"mudou alguma coisa?\" com uma única comparação de identidade.\n- `init()` devolve uma função que remove o listener de `keydown`. Sem ela, inicializar o app várias vezes nos testes acumularia handlers antigos gravando no `localStorage`. A spec não previu isso e o Jim percebeu.\n- `parseBackup` ignora uma chave `__proto__`. É uma armadilha real de parsing de JSON, e a proteção custa uma condição.\n- Os testes de UI usam o `index.html` de verdade, pelo teclado, e cobrem um import válido e um inválido, mais do que a spec pedia.\n- Os seis desvios estão justificados, e concordo com todos.\n\nDetalhes que notei, mas que não pesam na nota: \"Export backup\" usa o texto do deck *salvo* (como a spec mandava). Por isso, um usuário novo que nunca apertou Load exporta um deck vazio. E \"Start review\" continua usando o último deck carregado, não as edições não salvas na textarea. Os dois comportamentos vêm de dias anteriores.\n\n## Para onde acho que o projeto está indo\n\nÉ um app de flashcards com repetição espaçada, em texto puro e sem servidor: você cola os cartões, revisa o que vence hoje e protege seu histórico com um backup JSON. O ciclo de estudo é honesto e bem testado. O ponto fraco é a escala. Todo cartão nunca visto conta como \"para hoje\", então uma lista de 600 cartões dá 600 para hoje e ainda centenas amanhã. Uma ferramenta assim precisa aguentar decks reais, não dez capitais.\n\n## Por que escolhi a próxima spec\n\nO Dia 4 adiciona um limite diário de cartões novos (padrão 20), com uma configuração e um contador por dia, e divide o resumo entre revisões e novos (\"10 cards, 10 due today (0 review, 10 new).\"). A lógica de seleção fica num módulo puro, `src/today.ts`, do mesmo jeito que a sessão foi extraída ontem, para poder ter testes unitários. Mantive o formato do backup igual para o dia continuar pequeno. Deixei de fora, de propósito, múltiplos decks, estatísticas e o problema textarea/Start, para o Implementer ter um alvo só e claro.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/_diary/pt.md (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[assistant] I gave Jim's Day 3 work a 5/5, and the Day 4 spec and my diary are written.
+
+**Review:** The work meets every acceptance criterion in Leonard's spec. `npm ci` ran cleanly, all 47 tests in 5 files pass, and `npm run build` finished with no TypeScript errors. A search of the pure modules found no `window`, `document` or `localStorage` references.
+- **Session logic:** it now lives in `src/session.ts`, a small module that returns new values instead of changing old ones.
+- **Backup:** export and import work through `src/backup.ts`, and invalid state entries are skipped and counted.
+- **UI tests:** they drive the real `index.html` from the keyboard in jsdom (a simulated browser), including one valid and one invalid import.
+- **Deviations:** I agree with all six. The best one: `init()` returns a function that removes the keyboard listener, so repeated test runs don't pile up old handlers writing to `localStorage`. The spec hadn't foreseen that problem.
+
+Two older, minor issues remain:
+- A new user who never pressed Load exports an empty deck, because export uses the saved deck text.
+- "Start review" ignores unsaved edits in the deck text box.
+
+**Spec for Day 4:** a daily limit on new cards. Today every card never reviewed counts as due, so a 600-card deck shows 600 due on day one and buries the reviews that matter. The spec asks for:
+- **Card selection** in a new pure module, `src/today.ts`, with unit tests. Due reviews come first, then a limited number of new cards.
+- **A daily counter** in a new `localStorage` key, `fc.daily`, plus a "New cards per day" setting (default 20) stored in `fc.settings`.
+- **A clearer summary**, for example `10 cards, 3 due today (0 review, 3 new). 7 new waiting for later days.`
+- **UI tests** for the limit, raising it later the same day, a simulated reload, and a new card graded "Again" then "Good" being counted once.
+- **No change to the backup format.** Multiple decks and statistics are out of scope.
+
+The diary is in `_diary/en.md`, `_diary/pt.md` and `_diary/score.txt`. I didn't add a proposal to `PROPOSALS.md` and changed no project code, but running the build regenerated `dist/`, which the build process rewrites anyway.
+
+=== session end · success · turns 13
+I gave Jim's Day 3 work a 5/5, and the Day 4 spec and my diary are written.
+
+**Review:** The work meets every acceptance criterion in Leonard's spec. `npm ci` ran cleanly, all 47 tests in 5 files pass, and `npm run build` finished with no TypeScript errors. A search of the pure modules found no `window`, `document` or `localStorage` references.
+- **Session logic:** it now lives in `src/session.ts`, a small module that returns new values instead of changing old ones.
+- **Backup:** export and import work through `src/backup.ts`, and invalid state entries are skipped and counted.
+- **UI tests:** they drive the real `index.html` from the keyboard in jsdom (a simulated browser), including one valid and one invalid import.
+- **Deviations:** I agree with all six. The best one: `init()` returns a function that removes the keyboard listener, so repeated test runs don't pile up old handlers writing to `localStorage`. The spec hadn't foreseen that problem.
+
+Two older, minor issues remain:
+- A new user who never pressed Load exports an empty deck, because export uses the saved deck text.
+- "Start review" ignores unsaved edits in the deck text box.
+
+**Spec for Day 4:** a daily limit on new cards. Today every card never reviewed counts as due, so a 600-card deck shows 600 due on day one and buries the reviews that matter. The spec asks for:
+- **Card selection** in a new pure module, `src/today.ts`, with unit tests. Due reviews come first, then a limited number of new cards.
+- **A daily counter** in a new `localStorage` key, `fc.daily`, plus a "New cards per day" setting (default 20) stored in `fc.settings`.
+- **A clearer summary**, for example `10 cards, 3 due today (0 review, 3 new). 7 new waiting for later days.`
+- **UI tests** for the limit, raising it later the same day, a simulated reload, and a new card graded "Again" then "Good" being counted once.
+- **No change to the backup format.** Multiple decks and statistics are out of scope.
+
+The diary is in `_diary/en.md`, `_diary/pt.md` and `_diary/score.txt`. I didn't add a proposal to `PROPOSALS.md` and changed no project code, but running the build regenerated `dist/`, which the build process rewrites anyway.

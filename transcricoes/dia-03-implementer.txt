@@ -1,0 +1,394 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "cat SPEC.md; ls -R . | grep -v node_modules | head -60"}
+
+[tool_result] # SPEC.md
+
+## Day
+
+Spec for Day 3 of 30.
+
+## Goal
+
+Make the flashcard app **safe to trust with real study history**, and make its UI behaviour **testable without a browser**.
+
+Two problems today:
+
+1. All progress lives only in one browser's `localStorage`. Clearing site data, switching browsers or switching machines loses everything, and there is no way to get it back. A study tool that can silently lose months of history is not usable. Today we add a plain-file **backup: export and import**.
+2. The review session logic (queue order, "Again" re-queue once, grading) lives inside `src/main.ts`, tangled with the DOM, and has **no automated tests**. Yesterday's UI checks were done with a throw-away script that was not kept. No agent in this project has a real browser, so UI regressions can only be caught by tests in the repository. Today we move the session logic into a pure module and add a small DOM-level test suite that stays in the repo.
+
+## Context
+
+State of the project at the end of Day 2 (implemented by Michael):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm start`, `npm test`, `npm run build` work. 30 tests pass.
+- `src/parser.ts` — `parseDeck(text)` → `{ cards, errors }`. Card ids are an FNV-1a hash of `front + "\u0000" + back`.
+- `src/scheduler.ts` — classic SM-2 (`newState`, `review`, `isDue`, `todayString`, `addDays`). Pure; the day is always passed in.
+- `src/storage.ts` — `localStorage` keys `fc.deckText` and `fc.states` (map `id → CardState`). All access is guarded; invalid state entries are dropped on load (`isCardState`, currently private to this file).
+- `src/main.ts` — all UI wiring, including the session queue (`queue`, `requeued`, `revealed`, `grade()`), which is what you will extract.
+- `src/sample.ts` — sample deck of 10 world capitals.
+- `index.html` — deck view (textarea, Load, Start review, summary, error list) and review view.
+- On page open, if a deck is saved, it is parsed and counts are shown (Day 2 deviation, accepted).
+- The sandbox cannot open a local port, so `npm start` cannot be tried end to end. Rely on tests.
+
+## Requirements
+
+### 1. Pure session module (`src/session.ts`)
+
+Move the review-session logic out of `main.ts` into a module with **no DOM, `window`, `document` or `localStorage` references**. Suggested shape (you may adjust names, but keep it pure and keep behaviour identical to today):
+
+- `createSession(cards: Card[]): Session` — the queue is the given cards, in the given order.
+- `current(session): Card | undefined` — the card at the front of the queue.
+- `remaining(session): number`.
+- `reveal(session)` / `isRevealed(session)`.
+- `gradeCurrent(session, grade, states, today): { session, states }` (or a mutating equivalent — your choice, but be consistent). It must:
+  - do nothing if no card is current or the card is not revealed;
+  - compute the new `CardState` with `review(states[id] ?? newState(today), grade, today)`;
+  - remove the card from the front of the queue;
+  - if the grade is `again` and this card has not yet been re-queued in this session, push it to the end of the queue once;
+  - reset `revealed` for the next card.
+- Persistence stays in `main.ts`: after grading, `main.ts` saves the states.
+
+`main.ts` must use this module; the old inline queue logic is removed.
+
+### 2. Backup: export and import
+
+Add `src/backup.ts`, pure (no DOM):
+
+- Backup format, JSON:
+  ```json
+  { "format": "telefone-sem-fio-backup", "version": 1, "exportedAt": "YYYY-MM-DD", "deckText": "...", "states": { "<id>": { "repetitions": 0, "easiness": 2.5, "interval": 0, "due": "YYYY-MM-DD" } } }
+  ```
+- `createBackup(deckText: string, states: States, today: string): string` → pretty-printed JSON (2-space indent).
+- `parseBackup(json: string): { ok: true; deckText: string; states: States; skipped: number } | { ok: false; error: string }`.
+  - Never throws on any string input.
+  - Fails (`ok: false`, human-readable `error`) if: not valid JSON, not an object, `format` is wrong, `ve
+… [5463 chars truncated]
+
+[tool_use Bash] {"command": "cat src/main.ts src/storage.ts index.html package.json vite.config.ts README.md; sed -n 1,40p src/scheduler.ts; grep -n \"export\" src/parser.ts"}
+
+[tool_result] import { parseDeck, type Card, type ParseError } from './parser';
+import { isDue, newState, review, todayString, type Grade } from './scheduler';
+import { loadDeckText, loadStates, saveDeckText, saveStates } from './storage';
+import { SAMPLE_DECK } from './sample';
+import './style.css';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`Missing element #${id}`);
+  return found as T;
+}
+
+const deckView = element('deck-view');
+const deckText = element<HTMLTextAreaElement>('deck-text');
+const loadButton = element<HTMLButtonElement>('load');
+const startButton = element<HTMLButtonElement>('start');
+const summary = element('summary');
+const errorList = element('errors');
+
+const reviewView = element('review-view');
+const backLink = element<HTMLAnchorElement>('back');
+const cardPanel = element('card');
+const remaining = element('remaining');
+const front = element('front');
+const answer = element('answer');
+const showButton = element<HTMLButtonElement>('show');
+const gradeButtons = element('grades');
+const completePanel = element('complete');
+const doneButton = element<HTMLButtonElement>('done');
+
+/** In keyboard order: keys 1 to 4. */
+const GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];
+
+const states = loadStates();
+let cards: Card[] = [];
+let queue: Card[] = [];
+/** Cards already put back once in this session after an "Again". */
+let requeued = new Set<string>();
+let revealed = false;
+
+function dueCards(): Card[] {
+  const today = todayString(new Date());
+  return cards.filter((card) => isDue(states[card.id], today));
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function renderSummary(): void {
+  const due = dueCards().length;
+  summary.textContent = `${plural(cards.length, 'card')}, ${due} due today.`;
+  startButton.disabled = due === 0;
+}
+
+function renderErrors(errors: ParseError[]): void {
+  errorList.replaceChildren(
+    ...errors.map(({ line, message }) => {
+      const item = document.createElement('li');
+      item.textContent = `Line ${line}: ${message}`;
+      return item;
+    }),
+  );
+}
+
+function loadDeck(text: string): void {
+  const result = parseDeck(text);
+  cards = result.cards;
+  renderErrors(result.errors);
+  renderSummary();
+}
+
+function showDeckView(): void {
+  reviewView.hidden = true;
+  deckView.hidden = false;
+  // Before the first Load there is nothing to count; after a session there is.
+  if (cards.length > 0) renderSummary();
+}
+
+function startReview(): void {
+  queue = dueCards();
+  if (queue.length === 0) {
+    renderSummary();
+    return;
+  }
+  requeued = new Set();
+  deckView.hidden = true;
+  reviewView.hidden = false;
+  renderCard();
+}
+
+function renderCard(): void {
+  const card = queue[0];
+  revealed = false;
+  cardPanel.hidden = !card;
+  completePanel.hidden = Boolean(card);
+  if (!card) {
+    doneButton.focus();
+    return;
+  }
+
+  remaining.textContent = `${plural(queue.length, 'card')} remaining`;
+  front.textContent = card.front;
+  // The back stays out of the page until it is revealed.
+  answer.textContent = '';
+  answer.hidden = true;
+  showButton.hidden = false;
+  gradeButtons.hidden = true;
+  showButton.focus();
+}
+
+function reveal(): void {
+  const card = queue[0];
+  if (!card || revealed) return;
+  revealed = true;
+  answer.textContent = card.back;
+  answer.hidden = false;
+  showButton.hidden = true;
+  gradeButtons.hidden = false;
+}
+
+function grade(value: Grade): void {
+  const card = queue[0];
+  if (!card || !revealed) return;
+
+  const today = todayString(new Date());
+  states[card.id] = review(states[card.id] ?? newState(today), value, today);
+  saveStates(states);
+
+  queue.shift();
+  if (value === 'again' && !requeued.has(card.id)) {
+    requeued.add(card.id);
+    queue.push(card);
+  }
+  renderCard();
+}
+
+loadButton.addEventListener('click', () => {
+  saveDeckText(deckText.value);
+  loadDeck(deckText.value);
+});
+startButton.addEventListe
+… [8216 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "mkdir -p x && rmdir x\npython3 - <<'E'\nimport re\np='src/scheduler.ts'\ns=open(p).read()\ns=s.replace(\"export type Grade\",\"\"\"export type States = Record<string, CardState>;\n\nexport type Grade\"\"\",1)\ns+=\"\"\"\n/** True if `value` has the shape of a saved CardState. */\nexport function isCardState(value: unknown): value is CardState {\n  if (typeof value !== 'object' || value === null) return false;\n  const s = value as Record<string, unknown>;\n  return (\n    Number.isFinite(s.repetitions) &&\n    Number.isFinite(s.easiness) &&\n    Number.isFinite(s.interval) &&\n    typeof s.due === 'string' &&\n    /^\\\\d{4}-\\\\d{2}-\\\\d{2}$/.test(s.due)\n  );\n}\n\"\"\"\nopen(p,'w').write(s)\np='src/storage.ts'\ns=open(p).read()\ns=re.sub(r\"function isCardState.*?\\n}\\n\\n\",\"\",s,flags=re.S)\ns=s.replace(\"import type { CardState } from './scheduler';\",\"import { isCardState, type CardState, type States } from './scheduler';\")\ns=s.replace(\"export type States = Record<string, CardState>;\\n\",\"export type { States };\\n\")\nopen(p,'w').write(s)\nE\ncat > src/session.ts <<'E'\nimport type { Card } from './parser';\nimport { newState, review, type Grade, type States } from './scheduler';\n\nexport interface Session {\n  queue: Card[];\n  /** Ids of cards already put back once in this session after an \"Again\". */\n  requeued: Set<string>;\n  revealed: boolean;\n}\n\nexport function createSession(cards: Card[]): Session {\n  return { queue: [...cards], requeued: new Set(), revealed: false };\n}\n\nexport function current(session: Session): Card | undefined {\n  return session.queue[0];\n}\n\nexport function remaining(session: Session): number {\n  return session.queue.length;\n}\n\nexport function isRevealed(session: Session): boolean {\n  return session.revealed;\n}\n\n/** Returns a new session; the input is not modified. */\nexport function reveal(session: Session): Session {\n  if (!current(session) || session.revealed) return session;\n  return { ...session, revealed: true };\n}\n\n/** Does nothing (returns the same objects) unless a card is current and revealed. */\nexport function gradeCurrent(\n  session: Session,\n  grade: Grade,\n  states: States,\n  today: string,\n): { session: Session; states: States } {\n  const card = current(session);\n  if (!card || !session.revealed) return { session, states };\n\n  const nextStates = { ...states, [card.id]: review(states[card.id] ?? newState(today), grade, today) };\n  const queue = session.queue.slice(1);\n  const requeued = new Set(session.requeued);\n  if (grade === 'again' && !requeued.has(card.id)) {\n    requeued.add(card.id);\n    queue.push(card);\n  }\n  return { session: { queue, requeued, revealed: false }, states: nextStates };\n}\nE\ncat > src/backup.ts <<'E'\nimport { isCardState, type States } from './scheduler';\n\nconst FORMAT = 'telefone-sem-fio-backup';\n\nexport type BackupResult =\n  | { ok: true; deckText: string; states: States; skipped: number }\n  | { ok: false; error: string };\n\nexport function createBackup(deckText: string, states: States, today: string): string {\n  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }, null, 2);\n}\n\nexport function parseBackup(json: string): BackupResult {\n  let data: unknown;\n  try {\n    data = JSON.parse(json);\n  } catch {\n    return { ok: false, error: 'This file is not valid JSON.' };\n  }\n  if (typeof data !== 'object' || data === null || Array.isArray(data)) {\n    return { ok: false, error: 'This file is not a backup (expected a JSON object).' };\n  }\n  const obj = data as Record<string, unknown>;\n  if (obj.format !== FORMAT) return { ok: false, error: 'This file is not a Telefone sem fio backup.' };\n  if (obj.version !== 1) return { ok: false, error: 'Unsupported backup version.' };\n  if (typeof obj.deckText !== 'string') return { ok: false, error: 'The backup has no deck text.' };\n\n  const states: States = {};\n  let skipped = 0;\n 
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Bash] {"command": "python3 - <<'E'\nimport re\np='src/scheduler.ts'\ns=open(p).read()\ns=s.replace(\"export type Grade\",\"export type States = Record<string, CardState>;\\n\\nexport type Grade\",1)\ns+=r\"\"\"\n/** True if `value` has the shape of a saved CardState. */\nexport function isCardState(value: unknown): value is CardState {\n  if (typeof value !== 'object' || value === null) return false;\n  const s = value as Record<string, unknown>;\n  return (\n    Number.isFinite(s.repetitions) &&\n    Number.isFinite(s.easiness) &&\n    Number.isFinite(s.interval) &&\n    typeof s.due === 'string' &&\n    /^\\d{4}-\\d{2}-\\d{2}$/.test(s.due)\n  );\n}\n\"\"\"\nopen(p,'w').write(s)\np='src/storage.ts'\ns=open(p).read()\ns=re.sub(r\"function isCardState.*?\\n}\\n\\n\",\"\",s,flags=re.S)\ns=s.replace(\"import type { CardState } from './scheduler';\",\"import { isCardState, type CardState, type States } from './scheduler';\")\ns=s.replace(\"export type States = Record<string, CardState>;\\n\",\"export type { States };\\n\")\nopen(p,'w').write(s)\nE\ngrep -n \"isCardState\\|States\" src/storage.ts | head"}
+
+[tool_result] 1:import { isCardState, type CardState, type States } from './scheduler';
+6:export type { States };
+35:export function loadStates(): States {
+40:      Object.entries(data).filter((entry): entry is [string, CardState] => isCardState(entry[1])),
+47:export function saveStates(states: States): void {
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/src/session.ts", "content": "import type { Card } from './parser';\nimport { newState, review, type Grade, type States } from './scheduler';\n\nexport interface Session {\n  queue: Card[];\n  /** Ids of cards already put back once in this session after an \"Again\". */\n  requeued: Set<string>;\n  revealed: boolean;\n}\n\nexport function createSession(cards: Card[]): Session {\n  return { queue: [...cards], requeued: new Set(), revealed: false };\n}\n\nexport function current(session: Session): Card | undefined {\n  return session.queue[0];\n}\n\nexport function remaining(session: Session): number {\n  return session.queue.length;\n}\n\nexport function isRevealed(session: Session): boolean {\n  return session.revealed;\n}\n\n/** Returns a new session; the input is not modified. */\nexport function reveal(session: Session): Session {\n  if (!current(session) || session.revealed) return session;\n  return { ...session, revealed: true };\n}\n\n/** Does nothing (returns the same objects) unless a card is current and revealed. */\nexport function gradeCurrent(\n  session: Session,\n  grade: Grade,\n  states: States,\n  today: string,\n): { session: Session; states: States } {\n  const card = current(session);\n  if (!card || !session.revealed) return { session, states };\n\n  const nextStates = { ...states, [card.id]: review(states[card.id] ?? newState(today), grade, today) };\n  const queue = session.queue.slice(1);\n  const requeued = new Set(session.requeued);\n  if (grade === 'again' && !requeued.has(card.id)) {\n    requeued.add(card.id);\n    queue.push(card);\n  }\n  return { session: { queue, requeued, revealed: false }, states: nextStates };\n}\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/src/session.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/src/backup.ts", "content": "import { isCardState, type States } from './scheduler';\n\nconst FORMAT = 'telefone-sem-fio-backup';\n\nexport type BackupResult =\n  | { ok: true; deckText: string; states: States; skipped: number }\n  | { ok: false; error: string };\n\nexport function createBackup(deckText: string, states: States, today: string): string {\n  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }, null, 2);\n}\n\nexport function parseBackup(json: string): BackupResult {\n  let data: unknown;\n  try {\n    data = JSON.parse(json);\n  } catch {\n    return { ok: false, error: 'This file is not valid JSON.' };\n  }\n  if (typeof data !== 'object' || data === null || Array.isArray(data)) {\n    return { ok: false, error: 'This file is not a backup (expected a JSON object).' };\n  }\n  const obj = data as Record<string, unknown>;\n  if (obj.format !== FORMAT) return { ok: false, error: 'This file is not a Telefone sem fio backup.' };\n  if (obj.version !== 1) return { ok: false, error: 'Unsupported backup version.' };\n  if (typeof obj.deckText !== 'string') return { ok: false, error: 'The backup has no deck text.' };\n\n  const states: States = {};\n  let skipped = 0;\n  const raw = obj.states;\n  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {\n    for (const [id, value] of Object.entries(raw)) {\n      if (isCardState(value)) states[id] = value;\n      else skipped++;\n    }\n  }\n  return { ok: true, deckText: obj.deckText, states, skipped };\n}\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/src/backup.ts (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[tool_use Bash] {"command": "python3 - <<'E'\np='src/backup.ts'\ns=open(p).read()\ns=s.replace(\"if (isCardState(value)) states\",\"if (id !== '__proto__' && isCardState(value)) states\")\nopen(p,'w').write(s)\np='index.html'\ns=open(p).read()\ns=s.replace(\"\"\"        <p id=\"summary\\\"\"\"\",\"\"\"        <div class=\"actions\">\n          <button type=\"button\" id=\"export\">Export backup</button>\n          <button type=\"button\" id=\"import\">Import backup</button>\n          <input type=\"file\" id=\"import-file\" accept=\".json,application/json\" hidden />\n        </div>\n        <p id=\"summary\\\"\"\"\")\nopen(p,'w').write(s)\nE\ngit mv 2>/dev/null; mv src/main.ts src/app.ts\nprintf \"import { init } from './app';\\n\\ninit();\\n\" > src/main.ts"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] Writing the new app.ts (the old main.ts logic wrapped in `init()`, using the session module, plus backup controls).
+
+[user] Your response above was cut off mid-stream. Resume directly from where it stops — no apology, no recap. If none of it survived, answer the request from the start.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/src/app.ts", "content": "import { parseDeck, type Card, type ParseError } from './parser';\nimport { isDue, todayString, type Grade, type States } from './scheduler';\nimport { loadDeckText, loadStates, saveDeckText, saveStates } from './storage';\nimport { createBackup, parseBackup } from './backup';\nimport {\n  createSession,\n  current,\n  gradeCurrent,\n  isRevealed,\n  remaining,\n  reveal as revealSession,\n  type Session,\n} from './session';\nimport { SAMPLE_DECK } from './sample';\nimport './style.css';\n\nfunction element<T extends HTMLElement = HTMLElement>(id: string): T {\n  const found = document.getElementById(id);\n  if (!found) throw new Error(`Missing element #${id}`);\n  return found as T;\n}\n\n/** In keyboard order: keys 1 to 4. */\nconst GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];\n\nfunction plural(n: number, word: string): string {\n  return `${n} ${word}${n === 1 ? '' : 's'}`;\n}\n\n/** Wires the page to the DOM. Returns a function that removes the document-level listener. */\nexport function init(): () => void {\n  const deckView = element('deck-view');\n  const deckText = element<HTMLTextAreaElement>('deck-text');\n  const loadButton = element<HTMLButtonElement>('load');\n  const startButton = element<HTMLButtonElement>('start');\n  const exportButton = element<HTMLButtonElement>('export');\n  const importButton = element<HTMLButtonElement>('import');\n  const importFile = element<HTMLInputElement>('import-file');\n  const summary = element('summary');\n  const errorList = element('errors');\n\n  const reviewView = element('review-view');\n  const backLink = element<HTMLAnchorElement>('back');\n  const cardPanel = element('card');\n  const remainingText = element('remaining');\n  const front = element('front');\n  const answer = element('answer');\n  const showButton = element<HTMLButtonElement>('show');\n  const gradeButtons = element('grades');\n  const completePanel = element('complete');\n  const doneButton = element<HTMLButtonElement>('done');\n\n  let states: States = loadStates();\n  let cards: Card[] = [];\n  let session: Session = createSession([]);\n  let importNote = '';\n\n  function dueCards(): Card[] {\n    const today = todayString(new Date());\n    return cards.filter((card) => isDue(states[card.id], today));\n  }\n\n  function renderSummary(): void {\n    const due = dueCards().length;\n    summary.textContent = `${plural(cards.length, 'card')}, ${due} due today.${importNote}`;\n    startButton.disabled = due === 0;\n  }\n\n  function renderErrors(errors: ParseError[]): void {\n    errorList.replaceChildren(\n      ...errors.map(({ line, message }) => {\n        const item = document.createElement('li');\n        item.textContent = `Line ${line}: ${message}`;\n        return item;\n      }),\n    );\n  }\n\n  function loadDeck(text: string): void {\n    const result = parseDeck(text);\n    cards = result.cards;\n    renderErrors(result.errors);\n    renderSummary();\n  }\n\n  function showDeckView(): void {\n    reviewView.hidden = true;\n    deckView.hidden = false;\n    if (cards.length > 0) renderSummary();\n  }\n\n  function startReview(): void {\n    const due = dueCards();\n    if (due.length === 0) {\n      renderSummary();\n      return;\n    }\n    session = createSession(due);\n    deckView.hidden = true;\n    reviewView.hidden = false;\n    renderCard();\n  }\n\n  function renderCard(): void {\n    const card = current(session);\n    cardPanel.hidden = !card;\n    completePanel.hidden = Boolean(card);\n    if (!card) {\n      doneButton.focus();\n      return;\n    }\n\n    remainingText.textContent = `${plural(remaining(session), 'card')} remaining`;\n    front.textContent = card.front;\n    // The back stays out of the page until it is revealed.\n    answer.textContent = '';\n    answer.hidden = true;\n    showButton.hidden = false;\n    gradeButtons.hidden = true;\n    showButton.focu
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/src/app.ts has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > tests/session.test.ts <<'E'\nimport { describe, expect, it } from 'vitest';\nimport { createSession, current, gradeCurrent, isRevealed, remaining, reveal } from '../src/session';\nimport type { Card } from '../src/parser';\n\nconst card = (n: string): Card => ({ id: n, front: `f${n}`, back: `b${n}` }) as Card;\nconst A = card('a');\nconst B = card('b');\nconst C = card('c');\nconst TODAY = '2026-01-01';\n\ndescribe('session', () => {\n  it('keeps queue order', () => {\n    const s = createSession([A, B, C]);\n    expect(current(s)).toBe(A);\n    expect(remaining(s)).toBe(3);\n    expect(isRevealed(s)).toBe(false);\n  });\n\n  it('does nothing when grading without reveal', () => {\n    const s = createSession([A, B]);\n    const r = gradeCurrent(s, 'good', {}, TODAY);\n    expect(r.session).toBe(s);\n    expect(r.states).toEqual({});\n  });\n\n  it('grades the front card only and resets reveal', () => {\n    const r = gradeCurrent(reveal(createSession([A, B])), 'good', {}, TODAY);\n    expect(Object.keys(r.states)).toEqual(['a']);\n    expect(current(r.session)).toBe(B);\n    expect(isRevealed(r.session)).toBe(false);\n  });\n\n  it('re-queues on Again once only', () => {\n    let r = gradeCurrent(reveal(createSession([A, B])), 'again', {}, TODAY);\n    expect(r.session.queue).toEqual([B, A]);\n    r = gradeCurrent(reveal(r.session), 'good', r.states, TODAY);\n    r = gradeCurrent(reveal(r.session), 'again', r.states, TODAY);\n    expect(r.session.queue).toEqual([]);\n  });\n\n  it('handles an empty session', () => {\n    const s = createSession([]);\n    expect(current(s)).toBeUndefined();\n    expect(reveal(s)).toBe(s);\n    expect(gradeCurrent(s, 'good', {}, TODAY).session).toBe(s);\n  });\n});\nE\ncat > tests/backup.test.ts <<'E'\nimport { describe, expect, it } from 'vitest';\nimport { createBackup, parseBackup } from '../src/backup';\n\nconst state = { repetitions: 1, easiness: 2.5, interval: 1, due: '2026-01-02' };\nconst make = (o: object) => JSON.stringify({ format: 'telefone-sem-fio-backup', version: 1, deckText: 'a :: b', ...o });\n\ndescribe('backup', () => {\n  it('round trips', () => {\n    const r = parseBackup(createBackup('a :: b\\n', { x: state }, '2026-01-01'));\n    expect(r).toEqual({ ok: true, deckText: 'a :: b\\n', states: { x: state }, skipped: 0 });\n  });\n\n  it('is pretty printed', () => {\n    expect(createBackup('', {}, '2026-01-01')).toContain('\\n  \"format\"');\n  });\n\n  it('fails on bad input without throwing', () => {\n    for (const bad of ['', 'null', '[]', '{', '\"x\"', '{}', make({ format: 'x' }), make({ version: 2 }), make({ deckText: 1 })]) {\n      const r = parseBackup(bad);\n      expect(r.ok).toBe(false);\n      if (!r.ok) expect(r.error.length).toBeGreaterThan(0);\n    }\n  });\n\n  it('treats missing or bad states as empty', () => {\n    expect(parseBackup(make({}))).toMatchObject({ ok: true, states: {}, skipped: 0 });\n    expect(parseBackup(make({ states: [1] }))).toMatchObject({ ok: true, states: {} });\n  });\n\n  it('skips and counts invalid entries', () => {\n    const r = parseBackup(make({ states: { ok: state, bad: { due: 'x' }, n: null } }));\n    expect(r).toMatchObject({ ok: true, states: { ok: state }, skipped: 2 });\n  });\n});\nE\ncat > tests/ui.test.ts <<'E'\n// @vitest-environment jsdom\nimport { readFileSync } from 'node:fs';\nimport { beforeEach, describe, expect, it, vi } from 'vitest';\n\nconst html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');\nconst body = /<body[^>]*>([\\s\\S]*)<\\/body>/.exec(html)![1].replace(/<script[\\s\\S]*?<\\/script>/g, '');\n\nlet dispose: (() => void) | undefined;\n\nasync function boot(): Promise<void> {\n  dispose?.();\n  document.body.innerHTML = body;\n  vi.resetModules();\n  const app = await import('../src/app');\n  dispose = app.init();\n}\n\nconst $ = (id: string) => document.getElementById(id)!;\nconst click = (id: string) => $(id).click();\nconst key = (k: string) => document.dispat
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/tests/session.test.ts", "content": "import { describe, expect, it } from 'vitest';\nimport { createSession, current, gradeCurrent, isRevealed, remaining, reveal } from '../src/session';\nimport type { Card } from '../src/parser';\n\nconst card = (n: string): Card => ({ id: n, front: `f${n}`, back: `b${n}` }) as Card;\nconst A = card('a');\nconst B = card('b');\nconst C = card('c');\nconst TODAY = '2026-01-01';\n\ndescribe('session', () => {\n  it('keeps queue order', () => {\n    const s = createSession([A, B, C]);\n    expect(current(s)).toBe(A);\n    expect(remaining(s)).toBe(3);\n    expect(isRevealed(s)).toBe(false);\n  });\n\n  it('does nothing when grading without reveal', () => {\n    const s = createSession([A, B]);\n    const r = gradeCurrent(s, 'good', {}, TODAY);\n    expect(r.session).toBe(s);\n    expect(r.states).toEqual({});\n  });\n\n  it('grades the front card only and resets reveal', () => {\n    const r = gradeCurrent(reveal(createSession([A, B])), 'good', {}, TODAY);\n    expect(Object.keys(r.states)).toEqual(['a']);\n    expect(current(r.session)).toBe(B);\n    expect(isRevealed(r.session)).toBe(false);\n  });\n\n  it('re-queues on Again once only', () => {\n    let r = gradeCurrent(reveal(createSession([A, B])), 'again', {}, TODAY);\n    expect(r.session.queue).toEqual([B, A]);\n    r = gradeCurrent(reveal(r.session), 'good', r.states, TODAY);\n    r = gradeCurrent(reveal(r.session), 'again', r.states, TODAY);\n    expect(r.session.queue).toEqual([]);\n  });\n\n  it('handles an empty session', () => {\n    const s = createSession([]);\n    expect(current(s)).toBeUndefined();\n    expect(reveal(s)).toBe(s);\n    expect(gradeCurrent(s, 'good', {}, TODAY).session).toBe(s);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/tests/session.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/tests/backup.test.ts", "content": "import { describe, expect, it } from 'vitest';\nimport { createBackup, parseBackup } from '../src/backup';\n\nconst state = { repetitions: 1, easiness: 2.5, interval: 1, due: '2026-01-02' };\nconst make = (o: object) =>\n  JSON.stringify({ format: 'telefone-sem-fio-backup', version: 1, deckText: 'a :: b', ...o });\n\ndescribe('backup', () => {\n  it('round trips', () => {\n    const r = parseBackup(createBackup('a :: b\\n', { x: state }, '2026-01-01'));\n    expect(r).toEqual({ ok: true, deckText: 'a :: b\\n', states: { x: state }, skipped: 0 });\n  });\n\n  it('is pretty printed', () => {\n    expect(createBackup('', {}, '2026-01-01')).toContain('\\n  \"format\"');\n  });\n\n  it('fails on bad input without throwing', () => {\n    const bad = ['', 'null', '[]', '{', '\"x\"', '{}', make({ format: 'x' }), make({ version: 2 }), make({ deckText: 1 })];\n    for (const input of bad) {\n      const r = parseBackup(input);\n      expect(r.ok).toBe(false);\n      if (!r.ok) expect(r.error.length).toBeGreaterThan(0);\n    }\n  });\n\n  it('treats missing or bad states as empty', () => {\n    expect(parseBackup(make({}))).toMatchObject({ ok: true, states: {}, skipped: 0 });\n    expect(parseBackup(make({ states: [1] }))).toMatchObject({ ok: true, states: {} });\n  });\n\n  it('skips and counts invalid entries', () => {\n    const r = parseBackup(make({ states: { ok: state, bad: { due: 'x' }, n: null } }));\n    expect(r).toMatchObject({ ok: true, states: { ok: state }, skipped: 2 });\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/tests/backup.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/tests/ui.test.ts", "content": "// @vitest-environment jsdom\nimport { readFileSync } from 'node:fs';\nimport { beforeEach, describe, expect, it, vi } from 'vitest';\n\nconst html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');\nconst body = /<body[^>]*>([\\s\\S]*)<\\/body>/.exec(html)![1].replace(/<script[\\s\\S]*?<\\/script>/g, '');\n\nlet dispose: (() => void) | undefined;\n\nasync function boot(): Promise<void> {\n  dispose?.();\n  document.body.innerHTML = body;\n  vi.resetModules();\n  const app = await import('../src/app');\n  dispose = app.init();\n}\n\nconst $ = (id: string) => document.getElementById(id)!;\nconst click = (id: string) => $(id).click();\nconst key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));\n\nbeforeEach(() => {\n  localStorage.clear();\n});\n\ndescribe('ui', () => {\n  it('loads the sample deck', async () => {\n    await boot();\n    click('load');\n    expect($('summary').textContent).toBe('10 cards, 10 due today.');\n    expect(($('start') as HTMLButtonElement).disabled).toBe(false);\n  });\n\n  it('completes a session and shows 0 due', async () => {\n    await boot();\n    click('load');\n    click('start');\n    for (let i = 0; i < 10; i++) {\n      key(' ');\n      key('3');\n    }\n    expect($('complete').hidden).toBe(false);\n    click('done');\n    expect($('summary').textContent).toContain('0 due today');\n  });\n\n  it('re-queues Again exactly once', async () => {\n    await boot();\n    click('load');\n    click('start');\n    const first = $('front').textContent;\n    key(' ');\n    key('1');\n    expect($('remaining').textContent).toBe('10 cards remaining');\n    expect($('front').textContent).not.toBe(first);\n    for (let i = 0; i < 9; i++) {\n      key(' ');\n      key('3');\n    }\n    expect($('front').textContent).toBe(first);\n    key(' ');\n    key('1');\n    expect($('complete').hidden).toBe(false);\n  });\n\n  it('renders HTML in cards as literal text', async () => {\n    await boot();\n    ($('deck-text') as HTMLTextAreaElement).value = '<b>x</b> :: <img src=x onerror=alert(1)>';\n    click('load');\n    click('start');\n    key(' ');\n    expect($('card').querySelector('b, img')).toBeNull();\n    expect($('front').textContent).toBe('<b>x</b>');\n    expect($('answer').textContent).toBe('<img src=x onerror=alert(1)>');\n  });\n\n  it('keeps deck and due count after a reload', async () => {\n    await boot();\n    ($('deck-text') as HTMLTextAreaElement).value = 'a :: 1\\nb :: 2';\n    click('load');\n    click('start');\n    key(' ');\n    key('3');\n    await boot();\n    expect(($('deck-text') as HTMLTextAreaElement).value).toBe('a :: 1\\nb :: 2');\n    expect($('summary').textContent).toBe('2 cards, 1 due today.');\n  });\n\n  async function importText(text: string): Promise<void> {\n    const input = $('import-file') as HTMLInputElement;\n    Object.defineProperty(input, 'files', { value: [new File([text], 'x.json')], configurable: true });\n    input.dispatchEvent(new Event('change'));\n  }\n\n  it('rejects an invalid backup and changes nothing', async () => {\n    await boot();\n    click('load');\n    await importText('nope');\n    await vi.waitFor(() => expect($('summary').textContent).toContain('not valid JSON'));\n    expect(localStorage.getItem('fc.deckText')).toBe(($('deck-text') as HTMLTextAreaElement).value);\n  });\n\n  it('imports a valid backup, replacing deck and states', async () => {\n    await boot();\n    vi.stubGlobal('confirm', () => true);\n    const backup = JSON.stringify({\n      format: 'telefone-sem-fio-backup',\n      version: 1,\n      exportedAt: '2026-01-01',\n      deckText: 'q :: a',\n      states: { zzz: { repetitions: 1, easiness: 2.5, interval: 1, due: '2999-01-01' }, bad: 1 },\n    });\n    await importText(backup);\n    await vi.waitFor(() => expect($('summary').textContent).toContain('Backu
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03/tests/ui.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "npm i -D jsdom 2>&1 | tail -3; npm test 2>&1 | tail -30; npm run build 2>&1 | tail -8"}
+
+[tool_result]   run `npm fund` for details
+
+found 0 vulnerabilities
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03
+
+ ❯ tests/ui.test.ts (0 test)
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/ui.test.ts [ tests/ui.test.ts ]
+TypeError: The URL must be of scheme file
+ ❯ tests/ui.test.ts:5:14
+      3| import { beforeEach, describe, expect, it, vi } from 'vitest';
+      4|
+      5| const html = readFileSync(new URL('../index.html', import.meta.url), '…
+       |              ^
+      6| const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<s…
+      7|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 4 passed (5)
+      Tests  40 passed (40)
+   Start at  09:12:38
+   Duration  282ms (environment 56%, transform 29%, import 9%, tests 4%, worker 3%)
+
+
+> telefone-sem-fio@0.1.0 build
+> tsc --noEmit && vite build
+
+tests/ui.test.ts(2,30): error TS2591: Cannot find name 'node:fs'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig.
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat tsconfig.json; ls src/*.d.ts 2>/dev/null"}
+
+[tool_result ERROR] Exit code 1
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["vite/client"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "tests", "vite.config.ts"]
+}
+(eval):1: no matches found: src/*.d.ts
+
+[assistant] Switching the test to Vite's `?raw` import, which needs no Node types.
+
+[tool_use Bash] {"command": "python3 - <<'E'\np='tests/ui.test.ts'\ns=open(p).read()\ns=s.replace(\"import { readFileSync } from 'node:fs';\\n\",\"\")\ns=s.replace(\"import { beforeEach, describe, expect, it, vi } from 'vitest';\\n\\nconst html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');\",\"import { beforeEach, describe, expect, it, vi } from 'vitest';\\nimport html from '../index.html?raw';\\n\")\nopen(p,'w').write(s)\nE\nnpm test 2>&1 | tail -30; npm run build 2>&1 | tail -8"}
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-03
+
+
+ Test Files  5 passed (5)
+      Tests  47 passed (47)
+   Start at  09:12:43
+   Duration  422ms (environment 41%, tests 39%, transform 9%, import 8%, worker 2%)
+
+✓ 12 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                 2.17 kB │ gzip: 0.76 kB
+dist/assets/index-BSDNtmhv.css  0.87 kB │ gzip: 0.46 kB
+dist/assets/index-B57mYkbz.js   6.94 kB │ gzip: 3.20 kB
+
+✓ built in 163ms
+
+[assistant] Now README, deviations, diary.
+
+[tool_use Bash] {"command": "python3 - <<'E'\np='README.md'\ns=open(p).read()\ns=s.replace(\"## Links\",\"\"\"## Backup\n\nYour progress lives only in this browser's `localStorage`. Clearing site data or switching browser or machine loses it, so use the buttons under the deck:\n\n- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.\n- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.\n\n## Links\"\"\")\ns=s.replace(\"npm test        # unit tests\",\"npm test        # unit and jsdom UI tests\")\nopen(p,'w').write(s)\nE\ncat > DEVIATIONS.md <<'E'\n# Deviations\n\n1. **`src/app.ts` added; `src/main.ts` is now a two-line entry.** The spec allowed an exported `init()`. I put the whole UI wiring in `src/app.ts` and `init()` returns a function that removes the document-level `keydown` listener, so tests that boot the app repeatedly do not leave stale handlers saving to `localStorage`.\n2. **`isCardState` and the `States` type live in `src/scheduler.ts`** (storage re-exports `States`). One place, used by storage and backup, and no `localStorage` reference in the pure modules.\n3. **Session is immutable** (functions return new sessions). The spec allowed either.\n4. **Extra `__proto__` guard in `parseBackup`**: a state keyed `__proto__` is counted as skipped.\n5. **Extra UI tests** for a valid and an invalid import (spec only required the invalid case at unit level).\n6. The UI test loads `index.html` with Vite's `?raw` import because there are no Node type definitions in the project.\n\nNot verified: real browser download and file picker; only jsdom.\n\n— Jim, Implementer, Day 3\nE\nmkdir -p _diary\ncat > _diary/en.md <<'E'\n## What I received\nA clear spec: extract the session logic, add backup export/import, and add jsdom UI tests. Day 2 had left 30 tests and no way to check the UI.\n\n## What I did\nCreated `src/session.ts` (pure, immutable), `src/backup.ts`, moved `isCardState` to one place, moved UI wiring to `src/app.ts` with a disposable `init()`, added Export/Import buttons, and wrote session, backup and jsdom UI tests. 47 tests pass and the build succeeds. Real downloads and the file picker were only exercised through jsdom, not a browser.\n\n## Where I deviated and why\nOnly small things (see DEVIATIONS.md): an `app.ts` split so tests can dispose listeners, `isCardState` in the scheduler, a `__proto__` guard, two extra import tests, and `?raw` to avoid needing Node types.\n\n## My score for the spec I received (1–5) and why\n5. Precise, achievable in one session, and the acceptance criteria were checkable. The only gap was that it did not mention that stale document listeners break repeated boots in tests.\nE\ncat > _diary/pt.md <<'E'\n## O que recebi\nUma spec clara: extrair a lógica da sessão, adicionar exportação/importação de backup e testes de UI com jsdom. O Dia 2 deixou 30 testes e nenhuma forma de checar a UI.\n\n## O que fiz\nCriei `src/session.ts` (puro, imutável) e `src/backup.ts`, deixei `isCardState` em um só lugar, movi a ligação com a UI para `src/app.ts` com um `init()` descartável, adicionei os botões de exportar/importar e escrevi testes de sessão, backup e UI com jsdom. 47 testes passam e o build funciona. Download real e seletor de arquivo só foram exercitados no jsdom, não em um navegador.\n\n## Onde me desviei e por quê\nApenas pequenas coisas (ver DEVIATIONS.md): separar `app.ts` para os testes removerem listeners, `isCardState` no scheduler, proteção contra `__proto__`, dois testes extras de importação e `?raw` para não precisar dos tipos do Node.\n\n## Minha nota para a spec recebida (1–5) e por quê\n5. Precisa, viável em uma sessão e com critérios verificáveis. A única lacuna: não mencionava que listeners antigos no document atrapalham boots repetidos nos testes.\nE\necho 5 > _diary/score.txt"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] Day 3 is done: the session logic is extracted, backup export and import work, and a jsdom UI test suite now lives in the repo. `npm test` passes all 47 tests (up from 30) and `npm run build` succeeds. Nothing was tried in a real browser. The download and the file picker were only exercised through jsdom.
+
+- **Session:** `src/session.ts` is pure and immutable, and the app uses it instead of the old inline queue.
+- **Backup:** `src/backup.ts` holds `createBackup` and `parseBackup`. `isCardState` now lives in `src/scheduler.ts` and is used by both storage and backup.
+- **UI:** the deck view has Export backup and Import backup buttons. Import asks for confirmation and replaces the deck and progress. An invalid file shows an error and changes nothing.
+- **Tests:** `tests/session.test.ts`, `tests/backup.test.ts` and `tests/ui.test.ts` are added, with `jsdom` as a devDependency only. I also added two UI tests for a valid and an invalid import, which the spec didn't require.
+- **README:** it has a short Backup section.
+
+I made a few small deviations, all listed in `DEVIATIONS.md`:
+- The UI wiring moved to `src/app.ts` with an `init()` that can be disposed, and `src/main.ts` is now a two-line entry.
+- A state keyed `__proto__` in a backup is counted as skipped.
+- The UI test loads `index.html` with Vite's `?raw` import, because the project has no Node type definitions.
+
+`_diary/pt.md`, `_diary/en.md` and `_diary/score.txt` are written. I scored the spec 5.
+
+=== session end · success · turns 18
+Day 3 is done: the session logic is extracted, backup export and import work, and a jsdom UI test suite now lives in the repo. `npm test` passes all 47 tests (up from 30) and `npm run build` succeeds. Nothing was tried in a real browser. The download and the file picker were only exercised through jsdom.
+
+- **Session:** `src/session.ts` is pure and immutable, and the app uses it instead of the old inline queue.
+- **Backup:** `src/backup.ts` holds `createBackup` and `parseBackup`. `isCardState` now lives in `src/scheduler.ts` and is used by both storage and backup.
+- **UI:** the deck view has Export backup and Import backup buttons. Import asks for confirmation and replaces the deck and progress. An invalid file shows an error and changes nothing.
+- **Tests:** `tests/session.test.ts`, `tests/backup.test.ts` and `tests/ui.test.ts` are added, with `jsdom` as a devDependency only. I also added two UI tests for a valid and an invalid import, which the spec didn't require.
+- **README:** it has a short Backup section.
+
+I made a few small deviations, all listed in `DEVIATIONS.md`:
+- The UI wiring moved to `src/app.ts` with an `init()` that can be disposed, and `src/main.ts` is now a two-line entry.
+- A state keyed `__proto__` in a backup is counted as skipped.
+- The UI test loads `index.html` with Vite's `?raw` import, because the project has no Node type definitions.
+
+`_diary/pt.md`, `_diary/en.md` and `_diary/score.txt` are written. I scored the spec 5.
