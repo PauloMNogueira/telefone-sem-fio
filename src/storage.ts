@@ -1,9 +1,9 @@
-import type { CardState } from './scheduler';
+import { isCardState, type CardState, type States } from './scheduler';
 
 const DECK_KEY = 'fc.deckText';
 const STATES_KEY = 'fc.states';
 
-export type States = Record<string, CardState>;
+export type { States };
 
 // localStorage can throw (disabled, private mode, quota exceeded). The app must
 // keep working in that case, so every access is guarded.
@@ -21,18 +21,6 @@ function write(key: string, value: string): void {
   } catch (error) {
     console.warn(`Could not save ${key}`, error);
   }
-}
-
-function isCardState(value: unknown): value is CardState {
-  if (typeof value !== 'object' || value === null) return false;
-  const s = value as Record<string, unknown>;
-  return (
-    Number.isFinite(s.repetitions) &&
-    Number.isFinite(s.easiness) &&
-    Number.isFinite(s.interval) &&
-    typeof s.due === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(s.due)
-  );
 }
 
 export function loadDeckText(): string | null {

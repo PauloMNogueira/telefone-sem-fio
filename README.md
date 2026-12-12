@@ -16,7 +16,7 @@ Press **Load** to read the deck, then **Start review**. During a review, `Space`
 ## Test and build
 
 ```sh
-npm test        # unit tests
+npm test        # unit and jsdom UI tests
 npm run build   # type-check, then static build in dist/
 ```
 
@@ -37,6 +37,13 @@ Brazil :: Brasília
 - The line is split at the first `::`, so the back may contain `::` too.
 - Lines without `::`, with an empty side, or repeating an earlier card are reported with their line number and skipped.
 - A card is identified by its text. You can reorder lines or add new ones without losing any schedule, but editing a card makes it a new card.
+
+## Backup
+
+Your progress lives only in this browser's `localStorage`. Clearing site data or switching browser or machine loses it, so use the buttons under the deck:
+
+- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.
+- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.
 
 ## Links
 

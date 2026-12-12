@@ -1,0 +1,217 @@
+import { parseDeck, type Card, type ParseError } from './parser';
+import { isDue, todayString, type Grade, type States } from './scheduler';
+import { loadDeckText, loadStates, saveDeckText, saveStates } from './storage';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  isRevealed,
+  remaining,
+  reveal as revealSession,
+  type Session,
+} from './session';
+import { SAMPLE_DECK } from './sample';
+import './style.css';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`Missing element #${id}`);
+  return found as T;
+}
+
+/** In keyboard order: keys 1 to 4. */
+const GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Wires the page to the DOM. Returns a function that removes the document-level listener. */
+export function init(): () => void {
+  const deckView = element('deck-view');
+  const deckText = element<HTMLTextAreaElement>('deck-text');
+  const loadButton = element<HTMLButtonElement>('load');
+  const startButton = element<HTMLButtonElement>('start');
+  const exportButton = element<HTMLButtonElement>('export');
+  const importButton = element<HTMLButtonElement>('import');
+  const importFile = element<HTMLInputElement>('import-file');
+  const summary = element('summary');
+  const errorList = element('errors');
+
+  const reviewView = element('review-view');
+  const backLink = element<HTMLAnchorElement>('back');
+  const cardPanel = element('card');
+  const remainingText = element('remaining');
+  const front = element('front');
+  const answer = element('answer');
+  const showButton = element<HTMLButtonElement>('show');
+  const gradeButtons = element('grades');
+  const completePanel = element('complete');
+  const doneButton = element<HTMLButtonElement>('done');
+
+  let states: States = loadStates();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+
+  function dueCards(): Card[] {
+    const today = todayString(new Date());
+    return cards.filter((card) => isDue(states[card.id], today));
+  }
+
+  function renderSummary(): void {
+    const due = dueCards().length;
+    summary.textContent = `${plural(cards.length, 'card')}, ${due} due today.${importNote}`;
+    startButton.disabled = due === 0;
+  }
+
+  function renderErrors(errors: ParseError[]): void {
+    errorList.replaceChildren(
+      ...errors.map(({ line, message }) => {
+        const item = document.createElement('li');
+        item.textContent = `Line ${line}: ${message}`;
+        return item;
+      }),
+    );
+  }
+
+  function loadDeck(text: string): void {
+    const result = parseDeck(text);
+    cards = result.cards;
+    renderErrors(result.errors);
+    renderSummary();
+  }
+
+  function showDeckView(): void {
+    reviewView.hidden = true;
+    deckView.hidden = false;
+    if (cards.length > 0) renderSummary();
+  }
+
+  function startReview(): void {
+    const due = dueCards();
+    if (due.length === 0) {
+      renderSummary();
+      return;
+    }
+    session = createSession(due);
+    deckView.hidden = true;
+    reviewView.hidden = false;
+    renderCard();
+  }
+
+  function renderCard(): void {
+    const card = current(session);
+    cardPanel.hidden = !card;
+    completePanel.hidden = Boolean(card);
+    if (!card) {
+      doneButton.focus();
+      return;
+    }
+
+    remainingText.textContent = `${plural(remaining(session), 'card')} remaining`;
+    front.textContent = card.front;
+    // The back stays out of the page until it is revealed.
+    answer.textContent = '';
+    answer.hidden = true;
+    showButton.hidden = false;
+    gradeButtons.hidden = true;
+    showButton.focus();
+  }
+
+  function reveal(): void {
+    const card = current(session);
+    if (!card || isRevealed(session)) return;
+    session = revealSession(session);
+    answer.textContent = card.back;
+    answer.hidden = false;
+    showButton.hidden = true;
+    gradeButtons.hidden = false;
+  }
+
+  function grade(value: Grade): void {
+    const result = gradeCurrent(session, value, states, todayString(new Date()));
+    if (result.session === session) return;
+    session = result.session;
+    states = result.states;
+    saveStates(states);
+    renderCard();
+  }
+
+  function exportBackup(): void {
+    const today = todayString(new Date());
+    const json = createBackup(loadDeckText() ?? '', states, today);
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `flashcards-backup-${today}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importBackup(file: File): Promise<void> {
+    const result = parseBackup(await file.text());
+    if (!result.ok) {
+      importNote = '';
+      summary.textContent = result.error;
+      return;
+    }
+    if (!confirm('Replace your current deck and progress with this backup?')) return;
+    states = result.states;
+    saveDeckText(result.deckText);
+    saveStates(states);
+    deckText.value = result.deckText;
+    importNote = ` Backup imported (${plural(Object.keys(states).length, 'state')}, ${result.skipped} skipped).`;
+    loadDeck(result.deckText);
+    importNote = '';
+  }
+
+  loadButton.addEventListener('click', () => {
+    importNote = '';
+    saveDeckText(deckText.value);
+    loadDeck(deckText.value);
+  });
+  startButton.addEventListener('click', startReview);
+  exportButton.addEventListener('click', exportBackup);
+  importButton.addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', () => {
+    const file = importFile.files?.[0];
+    importFile.value = '';
+    if (file) void importBackup(file);
+  });
+  showButton.addEventListener('click', reveal);
+  for (const button of gradeButtons.querySelectorAll('button')) {
+    button.addEventListener('click', () => grade(button.dataset.grade as Grade));
+  }
+  doneButton.addEventListener('click', showDeckView);
+  backLink.addEventListener('click', (event) => {
+    event.preventDefault();
+    showDeckView();
+  });
+
+  const onKeydown = (event: KeyboardEvent): void => {
+    if (reviewView.hidden || !completePanel.hidden) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+    if (event.key === ' ') {
+      // Stops the page from scrolling and a focused button from also being clicked.
+      event.preventDefault();
+      if (!event.repeat) reveal();
+      return;
+    }
+
+    const index = ['1', '2', '3', '4'].indexOf(event.key);
+    if (index !== -1 && !event.repeat) grade(GRADES[index]);
+  };
+  document.addEventListener('keydown', onKeydown);
+
+  const saved = loadDeckText();
+  deckText.value = saved ?? SAMPLE_DECK;
+  // A returning user sees their counts right away; a new one starts by pressing Load.
+  if (saved !== null) loadDeck(saved);
+
+  return () => document.removeEventListener('keydown', onKeydown);
+}
