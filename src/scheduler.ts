@@ -7,6 +7,8 @@ export interface CardState {
   due: string;
 }
 
+export type States = Record<string, CardState>;
+
 export type Grade = 'again' | 'hard' | 'good' | 'easy';
 
 const QUALITY: Record<Grade, number> = { again: 1, hard: 3, good: 4, easy: 5 };
@@ -59,4 +61,17 @@ export function review(state: CardState, grade: Grade, today: string): CardState
 
 export function isDue(state: CardState | undefined, today: string): boolean {
   return state === undefined || state.due <= today;
+}
+
+/** True if `value` has the shape of a saved CardState. */
+export function isCardState(value: unknown): value is CardState {
+  if (typeof value !== 'object' || value === null) return false;
+  const s = value as Record<string, unknown>;
+  return (
+    Number.isFinite(s.repetitions) &&
+    Number.isFinite(s.easiness) &&
+    Number.isFinite(s.interval) &&
+    typeof s.due === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(s.due)
+  );
 }
