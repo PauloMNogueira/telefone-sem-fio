@@ -26,7 +26,7 @@ describe('ui', () => {
   it('loads the sample deck', async () => {
     await boot();
     click('load');
-    expect($('summary').textContent).toBe('10 cards, 10 due today.');
+    expect($('summary').textContent).toBe('10 cards, 10 due today (0 review, 10 new).');
     expect(($('start') as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -82,7 +82,66 @@ describe('ui', () => {
     key('3');
     await boot();
     expect(($('deck-text') as HTMLTextAreaElement).value).toBe('a :: 1\nb :: 2');
-    expect($('summary').textContent).toBe('2 cards, 1 due today.');
+    expect($('summary').textContent).toBe('2 cards, 1 due today (0 review, 1 new).');
+  });
+
+  function setLimit(value: string): void {
+    const input = $('new-per-day') as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('change'));
+  }
+
+  it('limits new cards per day', async () => {
+    await boot();
+    setLimit('3');
+    click('load');
+    expect($('summary').textContent).toBe(
+      '10 cards, 3 due today (0 review, 3 new). 7 new waiting for later days.',
+    );
+    click('start');
+    expect($('remaining').textContent).toBe('3 cards remaining');
+    for (let i = 0; i < 3; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('complete').hidden).toBe(false);
+    click('done');
+    expect($('summary').textContent).toContain('0 due today');
+    expect($('summary').textContent).toContain('7 new waiting');
+    expect(($('start') as HTMLButtonElement).disabled).toBe(true);
+
+    setLimit('5');
+    expect($('summary').textContent).toContain('2 due today (0 review, 2 new)');
+
+    await boot();
+    expect(($('new-per-day') as HTMLInputElement).value).toBe('5');
+    click('load');
+    expect($('summary').textContent).toContain('2 due today (0 review, 2 new)');
+  });
+
+  it('clamps the limit and ignores empty entries', async () => {
+    await boot();
+    setLimit('2.9');
+    expect(($('new-per-day') as HTMLInputElement).value).toBe('2');
+    setLimit('');
+    expect(($('new-per-day') as HTMLInputElement).value).toBe('2');
+    setLimit('99999');
+    expect(JSON.parse(localStorage.getItem('fc.settings')!)).toEqual({ newPerDay: 9999 });
+  });
+
+  it('counts a new card once even if graded Again then Good', async () => {
+    await boot();
+    setLimit('2');
+    click('load');
+    click('start');
+    key(' ');
+    key('1');
+    for (let i = 0; i < 2; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('complete').hidden).toBe(false);
+    expect(JSON.parse(localStorage.getItem('fc.daily')!).newSeen).toBe(2);
   });
 
   async function importText(text: string): Promise<void> {

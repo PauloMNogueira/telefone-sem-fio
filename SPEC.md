@@ -2,122 +2,97 @@
 
 ## Day
 
-Spec for Day 4 of 30.
+Spec for Day 5 of 30.
 
 ## Goal
 
-Make the app usable with **large decks** by adding a **daily limit on new cards**, and show the learner what today's study is made of.
+Make mistakes during study recoverable, and stop the deck editor from silently disagreeing with what gets reviewed.
 
-Today, every card that has never been reviewed counts as due. A learner who pastes a 600-line vocabulary list gets "600 due today" on the first day and every unseen card is still due on day two, so reviews of cards they already learned get buried under new ones. Every spaced-repetition tool deals with this by bringing in only a limited number of new cards per day. That is the next step: the study loop works, the history is safe (backup, Day 3), and now the loop should scale past a toy deck.
+1. **Undo the last grade.** In a keyboard-driven reviewer, pressing `1` instead of `3` is common. Right now a wrong "Again" resets the card's repetitions for good, and nothing can undo it short of restoring a backup. Every serious spaced-repetition tool has undo. The immutable session (Day 3) makes it cheap.
+2. **Unsaved deck edits.** If the learner edits the textarea and presses **Start review** without pressing **Load**, they review the old deck, and their edits are lost on reload. Day 4 listed this as a known issue. Today we fix it by making the state visible, not by guessing what they meant.
 
 ## Context
 
-State at the end of Day 3 (implemented by Jim):
+State at the end of Day 4 (implemented by Pam):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm ci`, `npm test` (47 tests, 5 files), `npm run build` all pass. I ran them.
-- `src/main.ts` is a two-line entry that calls `init()` from `src/app.ts`. `init()` wires all the UI and returns a disposer for the document `keydown` listener (used by the UI tests).
-- `src/scheduler.ts` — SM-2 (`newState`, `review`, `isDue`, `todayString`, `addDays`), plus `CardState`, `States`, `isCardState`. Pure.
-- `src/session.ts` — immutable session: `createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`. Pure.
-- `src/backup.ts` — `createBackup` / `parseBackup` (format `telefone-sem-fio-backup`, version 1). Pure.
-- `src/storage.ts` — guarded `localStorage` access, keys `fc.deckText`, `fc.states`.
-- `src/app.ts` — `dueCards()` is currently `cards.filter(card => isDue(states[card.id], today))`, in deck order. The summary text is `"<N> cards, <D> due today."` plus an optional import note.
-- `tests/ui.test.ts` runs in jsdom: boots `index.html` body, `vi.resetModules()` + dynamic import of `src/app`, keyboard via dispatched `keydown`. Three existing assertions check the summary text and will need updating.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm ci`, `npm test` (58 tests, 7 files) and `npm run build` all pass. I ran them.
+- `src/app.ts` — `init()` wires the UI and returns a disposer for the document `keydown` listener. Inside it: `states`, `cards`, `session` and `importNote` are closure variables. `grade(value)` computes `wasNew` before grading, calls `gradeCurrent`, returns early if the session object did not change, increments `fc.daily` through `saveNewSeen(day, loadNewSeen(day) + 1)` when the card was new, then saves states and calls `renderCard()`.
+- `src/session.ts` — immutable: `createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`. Every operation returns a new object, so a previous `Session` value stays valid as a snapshot.
+- `src/today.ts` — `selectToday(...)`, pure. `src/storage.ts` — guarded `localStorage`: `fc.deckText`, `fc.states`, `fc.daily` (`loadNewSeen`/`saveNewSeen`), `fc.settings` (`loadNewPerDay`/`saveNewPerDay`).
+- The keydown handler returns early when the review view is hidden **or the complete panel is shown**. It ignores Ctrl/Meta/Alt and `event.repeat`.
+- The deck's cards are only parsed and saved when **Load** is pressed (or at boot, from `fc.deckText`). Start review uses `cards` from the last Load.
+- `tests/ui.test.ts` runs in jsdom with helpers `boot()`, `$`, `click`, `key`, `setLimit`.
 - The sandbox cannot open a local port; rely on tests.
-
-Definitions used below:
-
-- A card is **new** if `states[card.id]` is `undefined`.
-- A card is a **review** card if it has a state and `isDue(state, today)` is true.
 
 ## Requirements
 
-### 1. Pure selection (`src/today.ts`)
+### 1. Undo last grade
 
-New pure module (no `window`, `document`, `localStorage`):
+- Keep an undo history in `app.ts`: before each grade that changes the session, push a snapshot `{ session, states, newSeen }`. `session` is the session before the grade, still revealed. `states` is the states map before the grade. `newSeen` is today's `loadNewSeen(day)` before the grade.
+- **Undo** restores the most recent snapshot. Set `session` to the snapshot's session but **not revealed**: the card shows its front again and must be revealed again. Restore `states` and save them with `saveStates`. Restore the counter with `saveNewSeen(day, snapshot.newSeen)`. Then pop the snapshot and call `renderCard()`. Several undos in a row walk back several grades.
+- To get an unrevealed copy of a snapshot session, add a pure function to `session.ts`: `hide(session: Session): Session`. It returns `session` unchanged if not revealed, and otherwise a copy with `revealed: false`. Do not change the other functions in `session.ts`.
+- The history is cleared when a new session starts (`startReview`) and when the review view is left ("Back to deck", "Return to deck"). Undo never reaches across sessions.
+- UI: add a button `id="undo"` with the text `Undo` and `<kbd>U</kbd>`, placed in the review view outside both `#card` and `#complete`, so it is visible on the card and on the "Session complete" screen. It is `disabled` when the history is empty.
+- Keyboard: `u` or `U` triggers undo when the review view is visible, **including while the complete panel is shown** (undoing the last grade of a session brings the card back). Same rules as the other keys: ignore Ctrl/Meta/Alt and `event.repeat`. Space and `1`–`4` keep their current behaviour, and they do nothing on the complete panel.
+- Undoing an "Again" also removes the re-queued copy. This happens automatically, because the snapshot session predates the requeue.
 
-```ts
-selectToday(cards: Card[], states: States, today: string, newPerDay: number, newSeenToday: number):
-  { review: Card[]; fresh: Card[]; newWaiting: number }
-```
+### 2. Unsaved deck edits
 
-- `review`: all review cards, in deck order.
-- `fresh`: the first `max(0, newPerDay - newSeenToday)` new cards, in deck order.
-- `newWaiting`: the number of new cards not in `fresh`.
-- Cards with a state that is not due are in none of the lists.
-- Negative, non-integer or non-finite inputs for the two numbers must not crash: treat a non-finite or negative value as 0 and floor non-integers.
+- Track the text of the last loaded deck in `app.ts` (`loadedText: string | null`). It is set by Load, by the boot-time load from `fc.deckText` and by a successful backup import. It is `null` when nothing has been loaded yet.
+- On the textarea's `input` event, and after each of those loads: if `loadedText !== null` and `deckText.value !== loadedText`, the deck is **dirty**.
+- While dirty, append ` Unsaved changes: press Load to use them.` to the end of the summary sentence (after any waiting or import note) and keep **Start review** disabled. When the text matches `loadedText` again (the user typed it back, or pressed Load), the note goes away and Start follows the normal `D > 0` rule.
+- Do not auto-load and do not save the textarea on `input`. Load stays the only way to apply edits.
+- If `loadedText` is `null` (first visit, nothing loaded), behave exactly as today.
 
-The session queue becomes `[...review, ...fresh]` (reviews first, then new cards). Replace `dueCards()` in `app.ts` with this.
+### 3. Tests
 
-### 2. Counting new cards introduced today
+Add to `tests/ui.test.ts` (and `tests/session.test.ts` for `hide`):
 
-- Store `fc.daily` in `localStorage` as `{ "day": "YYYY-MM-DD", "newSeen": <integer ≥ 0> }`, through `storage.ts` (guarded like the other keys; invalid or missing data → `newSeen` 0). When the stored `day` is not today, `newSeen` counts as 0.
-- When a card is graded and it had **no state before that grade**, increment `newSeen` for today and save it. A new card graded "Again" and seen again later in the same session counts once (it has a state by then).
-- The counter is not part of the backup. The backup format stays version 1, unchanged.
+1. `hide`: returns a non-revealed copy, does not modify its input, and returns the same object when already hidden.
+2. Undo after "Good" shows the same card front again with the answer hidden, `remaining` is back to its previous value, `fc.states` in `localStorage` no longer has that card, and `fc.daily.newSeen` is back to its previous value.
+3. Undo after "Again" removes the re-queued copy: grade card 1 "Again", undo, grade it "Good", then grade the rest "Good". The session completes after exactly the deck's number of grades, with no extra repeat.
+4. Undo from the "Session complete" screen (press `u`) brings back the last card, and the complete panel is hidden.
+5. Two undos in a row walk back two grades. The Undo button is disabled at session start, and again after leaving and starting a new session.
+6. Dirty deck: after Load, editing the textarea (set `value`, dispatch `input`) adds the note and disables Start. Restoring the original text removes the note. Editing and then pressing Load removes the note and enables Start (if anything is due).
+7. A reviewed card that is undone is not saved: after undo, a simulated reload (`boot()`) shows the same due count as before that grade.
 
-### 3. Setting: new cards per day
+Existing tests must keep passing. Change their expected strings only if this spec requires it.
 
-- In the deck view, add a labelled number input "New cards per day" (`id="new-per-day"`, `min="0"`, `step="1"`), default **20**.
-- Persist it in `localStorage` key `fc.settings` as `{ "newPerDay": <integer ≥ 0> }`, through `storage.ts`. Missing or invalid data → 20. Values entered in the field are floored and clamped to `0…9999`; an empty or non-numeric entry falls back to the stored value.
-- On `change` of the input: save, and if a deck is loaded re-render the summary and the Start button state immediately.
-- Settings are not part of the backup.
+### 4. README.md
 
-### 4. Summary text
+In "Run", add one sentence on Undo (`U` key, works within the current session only) and one on the unsaved-changes note. Describe only what exists today. Keep the links at the bottom.
 
-Replace the summary sentence with:
-
-- `"<N> cards, <D> due today (<R> review, <F> new)."` where `D = R + F`. Use the existing `plural()` only for "cards"; `review`/`new` are not pluralised.
-- If `newWaiting > 0`, append ` <W> new waiting for later days.` (W is `newWaiting`).
-- Keep the existing import note appended after that, as today.
-- Start is enabled when `D > 0`.
-
-Examples: sample deck on first load → `10 cards, 10 due today (0 review, 10 new).` With limit 3 → `10 cards, 3 due today (0 review, 3 new). 7 new waiting for later days.`
-
-### 5. Tests
-
-- `tests/today.test.ts`: review list in deck order; fresh limited by `newPerDay - newSeenToday`; `newSeenToday ≥ newPerDay` gives no fresh cards; not-due cards excluded; `newWaiting` correct; limit 0; bad numeric inputs (`NaN`, `-5`, `2.7`) do not throw.
-- Storage: tests for reading `fc.daily` and `fc.settings` with missing, corrupt and valid data (a jsdom test file, or the existing UI file — your choice).
-- `tests/ui.test.ts`, update the three existing summary assertions and add:
-  1. Set the limit to 3, Load the sample deck → summary as in the example above; review with Space/`3` three times → session complete; back on the deck view the summary shows `0 due today` and `7 new waiting`.
-  2. Same day, raising the limit to 5 → `2 due today (0 review, 2 new)` (the 3 already introduced count against the limit).
-  3. A simulated reload (`boot()` again) keeps the limit value in the input and the `newSeen` count.
-  4. Grading a new card "Again" and then "Good" when it comes back counts it once.
-
-### 6. README.md
-
-Update "Run"/usage text to explain the daily new-card limit and the summary numbers in one or two sentences. Mention that the setting and the daily counter are not included in backups. Describe only what exists today; keep the links at the bottom.
-
-### 7. DEVIATIONS.md
+### 5. DEVIATIONS.md
 
 As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm ci && npm test` passes, with more than 47 tests, including `tests/today.test.ts`.
+1. `npm ci && npm test` passes, with more than 58 tests.
 2. `npm run build` succeeds with no TypeScript errors.
-3. `src/today.ts`, `src/session.ts`, `src/backup.ts`, `src/parser.ts`, `src/scheduler.ts` contain no reference to `window`, `document` or `localStorage`.
-4. With the sample deck and limit 3, the UI test shows exactly 3 cards in the session and the summary texts given in requirement 4.
-5. The new-card count survives a simulated reload and resets on a different day (unit-tested via `storage.ts` or `selectToday` with a stored day different from today).
-6. `package.json` still has no runtime `dependencies`.
-7. Backup format and its tests are unchanged.
+3. `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts` and `src/scheduler.ts` contain no reference to `window`, `document` or `localStorage`.
+4. After grade + undo, `localStorage` `fc.states` and `fc.daily` are byte-for-byte equal to their values before the grade (assert it in a UI test).
+5. Pressing `u` on the complete screen returns to the last card. Pressing Space or `1`–`4` there still does nothing.
+6. While the textarea differs from the loaded deck, Start review is disabled and the summary ends with ` Unsaved changes: press Load to use them.`
+7. `package.json` still has no runtime `dependencies`. Backup format and its tests are unchanged.
 
 ## Out of scope
 
-- Limits on reviews per day, interleaving new and review cards, random order.
-- Any change to SM-2, the card format or the parser.
-- Adding settings or the daily counter to the backup format.
-- Multiple decks, statistics pages, charts, forecasts.
-- Fixing "Start review uses the last loaded deck, not unsaved textarea edits" — known, not today.
-- Visual redesign beyond the one new input.
+- Redo.
+- Undo across sessions, after a reload, or of Load/Import.
+- Persisting the undo history.
+- Auto-saving or auto-loading the textarea; "discard changes" buttons; confirm dialogs on leaving the page.
+- Any change to SM-2, the parser, the card format, `selectToday` or the backup format.
+- Statistics, card browser, multiple decks, visual redesign beyond the Undo button and the note.
 
 ## Response to deviations
 
-1. **`src/app.ts` with `init()` returning a disposer; `main.ts` as a two-line entry.** Agree. It is the minimal change the spec allowed, and the disposer prevents stale listeners across test boots — a real problem the spec did not anticipate.
-2. **`isCardState` and `States` in `src/scheduler.ts`.** Agree. One definition, used by storage and backup, and it keeps the pure modules free of `localStorage`. The type sits next to the algorithm that produces it.
-3. **Immutable session.** Agree; the spec allowed either. It also makes "did grading do anything?" a cheap identity check in `app.ts`.
-4. **`__proto__` guard in `parseBackup`.** Agree. `JSON.parse` creates an own `__proto__` key and assigning it would set the prototype; skipping it is correct and cheap.
-5. **Extra UI tests for valid and invalid import.** Agree. Beyond the minimum, but they test exactly the requested behaviour, not a new feature.
-6. **`index.html?raw` import in the UI test.** Agree. It avoids adding Node type definitions just for a test.
+Pam reported **None.**, plus two notes:
 
-On "Not verified: real browser download and file picker": understood and accepted. Nobody in this chain has a browser; the jsdom tests are the best evidence we can have.
+- **Storage tests in a new `tests/storage.test.ts`.** Agree. The spec allowed it, and it keeps storage parsing out of the slower UI file.
+- **`DEFAULT_NEW_PER_DAY` exported from `storage.ts`.** Agree. It is a single source for the default, and it is harmless.
+- **Not verified in a real browser.** Accepted, as on Day 3. jsdom tests are our evidence.
 
-— J.D., Architect, Day 3
+I checked: all four requested UI scenarios are covered (`limits new cards per day` covers the limit, raising it, and reload; `counts a new card once…` covers Again → Good). Input clamping is also tested. No action needed.
+
+— Amy, Architect, Day 4
