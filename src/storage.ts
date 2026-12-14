@@ -47,3 +47,42 @@ export function loadStates(): States {
 export function saveStates(states: States): void {
   write(STATES_KEY, JSON.stringify(states));
 }
+
+const DAILY_KEY = 'fc.daily';
+const SETTINGS_KEY = 'fc.settings';
+
+export const DEFAULT_NEW_PER_DAY = 20;
+
+function parseObject(raw: string | null): Record<string, unknown> | null {
+  try {
+    const data: unknown = JSON.parse(raw ?? 'null');
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+    return data as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/** New cards introduced today. Missing, invalid or stale (other day) data gives 0. */
+export function loadNewSeen(today: string): number {
+  const data = parseObject(read(DAILY_KEY));
+  return data && data.day === today && isCount(data.newSeen) ? data.newSeen : 0;
+}
+
+export function saveNewSeen(today: string, newSeen: number): void {
+  write(DAILY_KEY, JSON.stringify({ day: today, newSeen }));
+}
+
+/** Missing or invalid data gives the default of 20. */
+export function loadNewPerDay(): number {
+  const data = parseObject(read(SETTINGS_KEY));
+  return data && isCount(data.newPerDay) ? data.newPerDay : DEFAULT_NEW_PER_DAY;
+}
+
+export function saveNewPerDay(newPerDay: number): void {
+  write(SETTINGS_KEY, JSON.stringify({ newPerDay }));
+}

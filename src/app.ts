@@ -1,6 +1,16 @@
 import { parseDeck, type Card, type ParseError } from './parser';
-import { isDue, todayString, type Grade, type States } from './scheduler';
-import { loadDeckText, loadStates, saveDeckText, saveStates } from './storage';
+import { todayString, type Grade, type States } from './scheduler';
+import {
+  loadDeckText,
+  loadNewPerDay,
+  loadNewSeen,
+  loadStates,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+} from './storage';
+import { selectToday } from './today';
 import { createBackup, parseBackup } from './backup';
 import {
   createSession,
@@ -36,6 +46,7 @@ export function init(): () => void {
   const exportButton = element<HTMLButtonElement>('export');
   const importButton = element<HTMLButtonElement>('import');
   const importFile = element<HTMLInputElement>('import-file');
+  const newPerDayInput = element<HTMLInputElement>('new-per-day');
   const summary = element('summary');
   const errorList = element('errors');
 
@@ -55,14 +66,21 @@ export function init(): () => void {
   let session: Session = createSession([]);
   let importNote = '';
 
-  function dueCards(): Card[] {
-    const today = todayString(new Date());
-    return cards.filter((card) => isDue(states[card.id], today));
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
   }
 
   function renderSummary(): void {
-    const due = dueCards().length;
-    summary.textContent = `${plural(cards.length, 'card')}, ${due} due today.${importNote}`;
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${waiting}${importNote}`;
     startButton.disabled = due === 0;
   }
 
@@ -90,7 +108,8 @@ export function init(): () => void {
   }
 
   function startReview(): void {
-    const due = dueCards();
+    const { review, fresh } = selection();
+    const due = [...review, ...fresh];
     if (due.length === 0) {
       renderSummary();
       return;
@@ -131,8 +150,12 @@ export function init(): () => void {
   }
 
   function grade(value: Grade): void {
-    const result = gradeCurrent(session, value, states, todayString(new Date()));
+    const day = todayString(new Date());
+    const card = current(session);
+    const wasNew = card !== undefined && states[card.id] === undefined;
+    const result = gradeCurrent(session, value, states, day);
     if (result.session === session) return;
+    if (wasNew) saveNewSeen(day, loadNewSeen(day) + 1);
     session = result.session;
     states = result.states;
     saveStates(states);
@@ -173,6 +196,13 @@ export function init(): () => void {
     importNote = '';
     saveDeckText(deckText.value);
     loadDeck(deckText.value);
+  });
+  newPerDayInput.addEventListener('change', () => {
+    const entered = newPerDayInput.value.trim() === '' ? NaN : Number(newPerDayInput.value);
+    if (Number.isFinite(entered)) newPerDay = Math.min(9999, Math.max(0, Math.floor(entered)));
+    newPerDayInput.value = String(newPerDay);
+    saveNewPerDay(newPerDay);
+    if (cards.length > 0) renderSummary();
   });
   startButton.addEventListener('click', startReview);
   exportButton.addEventListener('click', exportBackup);

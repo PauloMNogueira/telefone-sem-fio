@@ -13,6 +13,8 @@ npm start     # then open the address it prints
 
 Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer and `1`–`4` grade it. A card graded "Again" comes back once at the end of the same session.
 
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups.
+
 ## Test and build
 
 ```sh
