@@ -175,4 +175,110 @@ describe('ui', () => {
     expect(Object.keys(JSON.parse(localStorage.getItem('fc.states')!))).toEqual(['zzz']);
     vi.unstubAllGlobals();
   });
+
+  describe('undo and unsaved edits', () => {
+    const grade3 = () => {
+      key(' ');
+      key('3');
+    };
+    const setText = (v: string) => {
+      const t = $('deck-text') as HTMLTextAreaElement;
+      t.value = v;
+      t.dispatchEvent(new Event('input'));
+    };
+    const undoBtn = () => $('undo') as HTMLButtonElement;
+
+    it('undo after Good restores card, counts and storage', async () => {
+      await boot();
+      click('load');
+      click('start');
+      grade3(); // first grade creates the storage entries
+      const states = localStorage.getItem('fc.states');
+      const daily = localStorage.getItem('fc.daily');
+      const frontBefore = $('front').textContent;
+      const remBefore = $('remaining').textContent;
+      grade3();
+      expect($('front').textContent).not.toBe(frontBefore);
+      key('u');
+      expect($('front').textContent).toBe(frontBefore);
+      expect($('answer').hidden).toBe(true);
+      expect($('remaining').textContent).toBe(remBefore);
+      expect(localStorage.getItem('fc.states')).toBe(states);
+      expect(localStorage.getItem('fc.daily')).toBe(daily);
+    });
+
+    it('undo after Again removes the re-queued copy', async () => {
+      await boot();
+      click('load');
+      click('start');
+      key(' ');
+      key('1');
+      key('u');
+      for (let i = 0; i < 10; i++) grade3();
+      expect($('complete').hidden).toBe(false);
+    });
+
+    it('undo from the complete screen brings the last card back', async () => {
+      await boot();
+      ($('deck-text') as HTMLTextAreaElement).value = 'a :: 1\nb :: 2';
+      click('load');
+      click('start');
+      grade3();
+      const last = $('front').textContent;
+      grade3();
+      expect($('complete').hidden).toBe(false);
+      key(' ');
+      key('1');
+      expect($('complete').hidden).toBe(false);
+      key('u');
+      expect($('complete').hidden).toBe(true);
+      expect($('front').textContent).toBe(last);
+    });
+
+    it('walks back several grades and clears history per session', async () => {
+      await boot();
+      click('load');
+      click('start');
+      expect(undoBtn().disabled).toBe(true);
+      grade3();
+      grade3();
+      expect(undoBtn().disabled).toBe(false);
+      click('undo');
+      click('undo');
+      expect($('remaining').textContent).toBe('10 cards remaining');
+      expect(undoBtn().disabled).toBe(true);
+      grade3();
+      click('back');
+      click('start');
+      expect(undoBtn().disabled).toBe(true);
+      key('u');
+      expect($('remaining').textContent).toBe('9 cards remaining');
+    });
+
+    it('does not save an undone review', async () => {
+      await boot();
+      click('load');
+      click('start');
+      grade3();
+      key('u');
+      await boot();
+      expect($('summary').textContent).toBe('10 cards, 10 due today (0 review, 10 new).');
+    });
+
+    it('flags unsaved deck edits and disables Start', async () => {
+      await boot();
+      click('load');
+      const original = ($('deck-text') as HTMLTextAreaElement).value;
+      setText(original + '\nx :: y');
+      expect($('summary').textContent!.endsWith(' Unsaved changes: press Load to use them.')).toBe(true);
+      expect(($('start') as HTMLButtonElement).disabled).toBe(true);
+      setText(original);
+      expect($('summary').textContent).not.toContain('Unsaved');
+      expect(($('start') as HTMLButtonElement).disabled).toBe(false);
+      setText(original + '\nx :: y');
+      click('load');
+      expect($('summary').textContent).toBe('11 cards, 11 due today (0 review, 11 new).');
+      expect(($('start') as HTMLButtonElement).disabled).toBe(false);
+    });
+  });
 });

@@ -11,7 +11,7 @@ npm install   # once
 npm start     # then open the address it prints
 ```
 
-Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer and `1`–`4` grade it. A card graded "Again" comes back once at the end of the same session.
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer and `1`–`4` grade it. A card graded "Again" comes back once at the end of the same session. **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
 
 Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups.
 

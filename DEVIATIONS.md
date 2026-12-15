@@ -1,5 +1,5 @@
 None.
 
-Small notes, not deviations: the storage tests live in a new `tests/storage.test.ts` (the spec allowed it); `storage.ts` also exports `DEFAULT_NEW_PER_DAY`. The `Not verified` item stays: no real browser was used, only jsdom tests.
+Note: the byte-for-byte storage test (acceptance 4) first grades one card so that `fc.states`/`fc.daily` already exist; on a brand-new profile, undoing the very first grade leaves `fc.states` as `{}` and `fc.daily` as `newSeen: 0` instead of absent keys. Behaviourally equivalent.
 
-— Pam, Implementer, Day 4
+— Dwight, Implementer, Day 5

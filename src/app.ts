@@ -16,6 +16,7 @@ import {
   createSession,
   current,
   gradeCurrent,
+  hide,
   isRevealed,
   remaining,
   reveal as revealSession,
@@ -60,11 +61,14 @@ export function init(): () => void {
   const gradeButtons = element('grades');
   const completePanel = element('complete');
   const doneButton = element<HTMLButtonElement>('done');
+  const undoButton = element<HTMLButtonElement>('undo');
 
   let states: States = loadStates();
   let cards: Card[] = [];
   let session: Session = createSession([]);
   let importNote = '';
+  let loadedText: string | null = null;
+  const history: { session: Session; states: States; newSeen: number }[] = [];
 
   let newPerDay = loadNewPerDay();
   newPerDayInput.value = String(newPerDay);
@@ -77,11 +81,12 @@ export function init(): () => void {
   function renderSummary(): void {
     const { review, fresh, newWaiting } = selection();
     const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
     const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
     summary.textContent =
       `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
-      `${waiting}${importNote}`;
-    startButton.disabled = due === 0;
+      `${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
   }
 
   function renderErrors(errors: ParseError[]): void {
@@ -97,11 +102,13 @@ export function init(): () => void {
   function loadDeck(text: string): void {
     const result = parseDeck(text);
     cards = result.cards;
+    loadedText = text;
     renderErrors(result.errors);
     renderSummary();
   }
 
   function showDeckView(): void {
+    history.length = 0;
     reviewView.hidden = true;
     deckView.hidden = false;
     if (cards.length > 0) renderSummary();
@@ -110,10 +117,11 @@ export function init(): () => void {
   function startReview(): void {
     const { review, fresh } = selection();
     const due = [...review, ...fresh];
-    if (due.length === 0) {
+    if (due.length === 0 || (loadedText !== null && deckText.value !== loadedText)) {
       renderSummary();
       return;
     }
+    history.length = 0;
     session = createSession(due);
     deckView.hidden = true;
     reviewView.hidden = false;
@@ -121,6 +129,7 @@ export function init(): () => void {
   }
 
   function renderCard(): void {
+    undoButton.disabled = history.length === 0;
     const card = current(session);
     cardPanel.hidden = !card;
     completePanel.hidden = Boolean(card);
@@ -155,10 +164,22 @@ export function init(): () => void {
     const wasNew = card !== undefined && states[card.id] === undefined;
     const result = gradeCurrent(session, value, states, day);
     if (result.session === session) return;
-    if (wasNew) saveNewSeen(day, loadNewSeen(day) + 1);
+    const newSeen = loadNewSeen(day);
+    history.push({ session, states, newSeen });
+    if (wasNew) saveNewSeen(day, newSeen + 1);
     session = result.session;
     states = result.states;
     saveStates(states);
+    renderCard();
+  }
+
+  function undo(): void {
+    const snapshot = history.pop();
+    if (!snapshot) return;
+    session = hide(snapshot.session);
+    states = snapshot.states;
+    saveStates(states);
+    saveNewSeen(todayString(new Date()), snapshot.newSeen);
     renderCard();
   }
 
@@ -212,6 +233,10 @@ export function init(): () => void {
     importFile.value = '';
     if (file) void importBackup(file);
   });
+  undoButton.addEventListener('click', undo);
+  deckText.addEventListener('input', () => {
+    if (loadedText !== null) renderSummary();
+  });
   showButton.addEventListener('click', reveal);
   for (const button of gradeButtons.querySelectorAll('button')) {
     button.addEventListener('click', () => grade(button.dataset.grade as Grade));
@@ -223,8 +248,14 @@ export function init(): () => void {
   });
 
   const onKeydown = (event: KeyboardEvent): void => {
-    if (reviewView.hidden || !completePanel.hidden) return;
+    if (reviewView.hidden) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+    if (event.key === 'u' || event.key === 'U') {
+      if (!event.repeat) undo();
+      return;
+    }
+    if (!completePanel.hidden) return;
 
     if (event.key === ' ') {
       // Stops the page from scrolling and a focused button from also being clicked.
