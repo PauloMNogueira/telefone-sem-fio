@@ -49,3 +49,8 @@ export function gradeCurrent(
   }
   return { session: { queue, requeued, revealed: false }, states: nextStates };
 }
+
+/** Returns a copy that is not revealed (the same object if it already is not). */
+export function hide(session: Session): Session {
+  return session.revealed ? { ...session, revealed: false } : session;
+}

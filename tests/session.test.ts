@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, current, gradeCurrent, isRevealed, remaining, reveal } from '../src/session';
+import { createSession, current, gradeCurrent, hide, isRevealed, remaining, reveal } from '../src/session';
 import type { Card } from '../src/parser';
 
 const card = (n: string): Card => ({ id: n, front: `f${n}`, back: `b${n}` }) as Card;
@@ -43,5 +43,15 @@ describe('session', () => {
     expect(current(s)).toBeUndefined();
     expect(reveal(s)).toBe(s);
     expect(gradeCurrent(s, 'good', {}, TODAY).session).toBe(s);
+  });
+
+  it('hide returns a non-revealed copy without modifying its input', () => {
+    const revealed = reveal(createSession([A, B]));
+    const hidden = hide(revealed);
+    expect(isRevealed(hidden)).toBe(false);
+    expect(isRevealed(revealed)).toBe(true);
+    expect(hidden.queue).toEqual(revealed.queue);
+    const plain = createSession([A]);
+    expect(hide(plain)).toBe(plain);
   });
 });

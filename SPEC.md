@@ -2,97 +2,107 @@
 
 ## Day
 
-Spec for Day 5 of 30.
+Spec for Day 6 of 30.
 
 ## Goal
 
-Make mistakes during study recoverable, and stop the deck editor from silently disagreeing with what gets reviewed.
+Show learners what their grades do.
 
-1. **Undo the last grade.** In a keyboard-driven reviewer, pressing `1` instead of `3` is common. Right now a wrong "Again" resets the card's repetitions for good, and nothing can undo it short of restoring a backup. Every serious spaced-repetition tool has undo. The immutable session (Day 3) makes it cheap.
-2. **Unsaved deck edits.** If the learner edits the textarea and presses **Start review** without pressing **Load**, they review the old deck, and their edits are lost on reload. Day 4 listed this as a known issue. Today we fix it by making the state visible, not by guessing what they meant.
+Right now the scheduler is a black box. You press `3` and the card disappears, but you never learn whether it comes back tomorrow or in five weeks. At the end of a session you get "Session complete" and nothing else. Today adds two small, read-only views of information the app already computes:
+
+1. **Interval preview on the grade buttons.** Once the answer is revealed, each grade button shows when the card would come back if you chose it (`Again 1d`, `Hard 6d`, `Good 15d`, `Easy 17d`). Good SM-2 reviewers do this, and it is what makes "Hard" and "Easy" meaningful choices instead of guesses.
+2. **Session summary.** The complete screen says how the session went: `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. Undo must keep it correct.
+
+Neither feature changes scheduling, storage or any saved data.
 
 ## Context
 
-State at the end of Day 4 (implemented by Pam):
+State at the end of Day 5 (implemented by Dwight):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm ci`, `npm test` (58 tests, 7 files) and `npm run build` all pass. I ran them.
-- `src/app.ts` — `init()` wires the UI and returns a disposer for the document `keydown` listener. Inside it: `states`, `cards`, `session` and `importNote` are closure variables. `grade(value)` computes `wasNew` before grading, calls `gradeCurrent`, returns early if the session object did not change, increments `fc.daily` through `saveNewSeen(day, loadNewSeen(day) + 1)` when the card was new, then saves states and calls `renderCard()`.
-- `src/session.ts` — immutable: `createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`. Every operation returns a new object, so a previous `Session` value stays valid as a snapshot.
-- `src/today.ts` — `selectToday(...)`, pure. `src/storage.ts` — guarded `localStorage`: `fc.deckText`, `fc.states`, `fc.daily` (`loadNewSeen`/`saveNewSeen`), `fc.settings` (`loadNewPerDay`/`saveNewPerDay`).
-- The keydown handler returns early when the review view is hidden **or the complete panel is shown**. It ignores Ctrl/Meta/Alt and `event.repeat`.
-- The deck's cards are only parsed and saved when **Load** is pressed (or at boot, from `fc.deckText`). Start review uses `cards` from the last Load.
-- `tests/ui.test.ts` runs in jsdom with helpers `boot()`, `$`, `click`, `key`, `setLimit`.
-- The sandbox cannot open a local port; rely on tests.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (65 tests, 7 files) and `npm run build` both pass. I ran them.
+- `src/scheduler.ts` is pure. `review(state, grade, today)` returns the next `CardState`, whose `interval` is in days and is always ≥ 1. `newState(today)` is the state used for a card that has never been seen. `QUALITY` maps grades to SM-2 quality.
+- `src/session.ts` is immutable (`createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`, `hide`).
+- `src/app.ts`, inside `init()`:
+  - `history: { session, states, newSeen }[]` is pushed in `grade()` before each grade that changes the session, popped by `undo()`, and cleared by `startReview()` and `showDeckView()`. So it holds exactly the grades of the current session that have not been undone.
+  - `reveal()` fills `#answer` and shows `#grades`. `renderCard()` hides `#grades` and shows the next card, or shows `#complete` when the queue is empty.
+- `index.html`: `#grades` contains four buttons, `data-grade="again|hard|good|easy"`, each with its text followed by `<kbd>1</kbd>`…`<kbd>4</kbd>`. `#complete` contains `<p class="side">Session complete</p>` and the `#done` button. `#undo` sits above both.
+- With SM-2 as implemented, a never-seen card gets 1 day for every grade, and a card with `repetitions === 1` gets 1 / 6 / 6 / 6. Previews only start to differ on mature cards. That is expected. Do not change the algorithm to make the previews look more interesting.
+- The sandbox cannot open a local port. Rely on the jsdom tests in `tests/ui.test.ts` (helpers `boot()`, `$`, `click`, `key`).
 
 ## Requirements
 
-### 1. Undo last grade
+### 1. Pure helpers in `src/scheduler.ts`
 
-- Keep an undo history in `app.ts`: before each grade that changes the session, push a snapshot `{ session, states, newSeen }`. `session` is the session before the grade, still revealed. `states` is the states map before the grade. `newSeen` is today's `loadNewSeen(day)` before the grade.
-- **Undo** restores the most recent snapshot. Set `session` to the snapshot's session but **not revealed**: the card shows its front again and must be revealed again. Restore `states` and save them with `saveStates`. Restore the counter with `saveNewSeen(day, snapshot.newSeen)`. Then pop the snapshot and call `renderCard()`. Several undos in a row walk back several grades.
-- To get an unrevealed copy of a snapshot session, add a pure function to `session.ts`: `hide(session: Session): Session`. It returns `session` unchanged if not revealed, and otherwise a copy with `revealed: false`. Do not change the other functions in `session.ts`.
-- The history is cleared when a new session starts (`startReview`) and when the review view is left ("Back to deck", "Return to deck"). Undo never reaches across sessions.
-- UI: add a button `id="undo"` with the text `Undo` and `<kbd>U</kbd>`, placed in the review view outside both `#card` and `#complete`, so it is visible on the card and on the "Session complete" screen. It is `disabled` when the history is empty.
-- Keyboard: `u` or `U` triggers undo when the review view is visible, **including while the complete panel is shown** (undoing the last grade of a session brings the card back). Same rules as the other keys: ignore Ctrl/Meta/Alt and `event.repeat`. Space and `1`–`4` keep their current behaviour, and they do nothing on the complete panel.
-- Undoing an "Again" also removes the re-queued copy. This happens automatically, because the snapshot session predates the requeue.
+- `previewIntervals(state: CardState | undefined, today: string): Record<Grade, number>` returns, for each grade, `review(state ?? newState(today), grade, today).interval`. It is pure and does not modify `state`.
+- `formatInterval(days: number): string`:
+  - `days < 30` → `${days}d` (for example `1d`, `29d`)
+  - `days < 365` → `${Math.round(days / 30)}mo` (for example `30` → `1mo`, `364` → `12mo`)
+  - otherwise → years rounded to one decimal, with a trailing `.0` dropped, followed by `y` (`365` → `1y`, `548` → `1.5y`, `3650` → `10y`)
+- Do not change `review`, `newState`, `isDue`, `addDays`, `todayString` or `isCardState`.
 
-### 2. Unsaved deck edits
+### 2. Interval preview on grade buttons
 
-- Track the text of the last loaded deck in `app.ts` (`loadedText: string | null`). It is set by Load, by the boot-time load from `fc.deckText` and by a successful backup import. It is `null` when nothing has been loaded yet.
-- On the textarea's `input` event, and after each of those loads: if `loadedText !== null` and `deckText.value !== loadedText`, the deck is **dirty**.
-- While dirty, append ` Unsaved changes: press Load to use them.` to the end of the summary sentence (after any waiting or import note) and keep **Start review** disabled. When the text matches `loadedText` again (the user typed it back, or pressed Load), the note goes away and Start follows the normal `D > 0` rule.
-- Do not auto-load and do not save the textarea on `input`. Load stays the only way to apply edits.
-- If `loadedText` is `null` (first visit, nothing loaded), behave exactly as today.
+- In `index.html`, add `<span class="interval"></span>` inside each of the four grade buttons, after the `<kbd>`.
+- In `reveal()` in `app.ts`, after revealing, compute `previewIntervals(states[card.id], today)` and write `formatInterval(...)` into each button's `.interval` span, matching it by `data-grade`.
+- The span text is empty before the first reveal. It is stale while `#grades` is hidden, which is harmless because the next `reveal()` overwrites it.
+- Style: in `style.css`, give `.interval` the same small, dimmed look as `kbd` (smaller font, reduced opacity) and a little left margin. Nothing else changes visually.
 
-### 3. Tests
+### 3. Session summary on the complete screen
 
-Add to `tests/ui.test.ts` (and `tests/session.test.ts` for `hide`):
+- Store the grade in each history entry: `{ session, states, newSeen, grade }`.
+- In `index.html`, add `<p id="session-summary"></p>` inside `#complete`, after `<p class="side">Session complete</p>` and before the `#done` actions.
+- When `renderCard()` shows `#complete`, set its text from `history`: `${plural(n, 'grade')}: ${a} Again, ${h} Hard, ${g} Good, ${e} Easy.` where `n` is `history.length` and the counts are per grade. For example: `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.` and `1 grade: 0 Again, 0 Hard, 1 Good, 0 Easy.`
+- Because the summary comes from `history`, undoing from the complete screen and then finishing again gives the right counts with no extra bookkeeping. Do not add a separate counter.
+- `n` counts grades, not distinct cards. A card graded Again and then Good counts twice. The word is "grades" on purpose.
 
-1. `hide`: returns a non-revealed copy, does not modify its input, and returns the same object when already hidden.
-2. Undo after "Good" shows the same card front again with the answer hidden, `remaining` is back to its previous value, `fc.states` in `localStorage` no longer has that card, and `fc.daily.newSeen` is back to its previous value.
-3. Undo after "Again" removes the re-queued copy: grade card 1 "Again", undo, grade it "Good", then grade the rest "Good". The session completes after exactly the deck's number of grades, with no extra repeat.
-4. Undo from the "Session complete" screen (press `u`) brings back the last card, and the complete panel is hidden.
-5. Two undos in a row walk back two grades. The Undo button is disabled at session start, and again after leaving and starting a new session.
-6. Dirty deck: after Load, editing the textarea (set `value`, dispatch `input`) adds the note and disables Start. Restoring the original text removes the note. Editing and then pressing Load removes the note and enables Start (if anything is due).
-7. A reviewed card that is undone is not saved: after undo, a simulated reload (`boot()`) shows the same due count as before that grade.
+### 4. Tests
+
+Add to `tests/scheduler.test.ts`:
+
+1. `previewIntervals(undefined, day)` gives `1` for every grade. For a state `{ repetitions: 2, easiness: 2.5, interval: 6, due: day }` it gives `again: 1`, and `hard`, `good` and `easy` equal to `review(...)` for that grade. Assert that the input object is unchanged.
+2. `formatInterval` for `1`, `29`, `30`, `45`, `364`, `365`, `548` and `3650` gives `1d`, `29d`, `1mo`, `2mo`, `12mo`, `1y`, `1.5y` and `10y`. (`45 / 30 = 1.5` rounds to `2` with `Math.round`.)
+
+Add to `tests/ui.test.ts`:
+
+3. After Load, Start and Space on a never-seen card, every `.interval` span reads `1d`.
+4. Preview for a reviewed card: write a deck of one card, write `fc.states` for it to `localStorage` with `{ repetitions: 2, easiness: 2.5, interval: 6, due: <today> }`, boot, Load, Start, Space. The Good span reads `15d` (`review` multiplies by the **old** easiness: `Math.round(6 × 2.5) = 15`). Again reads `1d`. Compute the expected values in the test with `review()` rather than hard-coding them, and also assert at least that Again ≠ Good.
+5. Complete a 10-card sample session with one Again and the rest Good. The summary reads `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`
+6. Two-card deck: grade Good, Good. The summary reads `2 grades: 0 Again, 0 Hard, 2 Good, 0 Easy.`. Press `u`, then grade the card Easy. The summary reads `2 grades: 0 Again, 0 Hard, 1 Good, 1 Easy.`
 
 Existing tests must keep passing. Change their expected strings only if this spec requires it.
 
-### 4. README.md
+### 5. README.md
 
-In "Run", add one sentence on Undo (`U` key, works within the current session only) and one on the unsaved-changes note. Describe only what exists today. Keep the links at the bottom.
+In "Run", add one sentence saying that after the answer is shown each grade button displays when the card would come back, and one saying that the complete screen counts the session's grades. Describe only what exists today. Keep the links at the bottom.
 
-### 5. DEVIATIONS.md
+### 6. DEVIATIONS.md
 
 As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm ci && npm test` passes, with more than 58 tests.
+1. `npm test` passes, with more than 65 tests.
 2. `npm run build` succeeds with no TypeScript errors.
-3. `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts` and `src/scheduler.ts` contain no reference to `window`, `document` or `localStorage`.
-4. After grade + undo, `localStorage` `fc.states` and `fc.daily` are byte-for-byte equal to their values before the grade (assert it in a UI test).
-5. Pressing `u` on the complete screen returns to the last card. Pressing Space or `1`–`4` there still does nothing.
-6. While the textarea differs from the loaded deck, Start review is disabled and the summary ends with ` Unsaved changes: press Load to use them.`
-7. `package.json` still has no runtime `dependencies`. Backup format and its tests are unchanged.
+3. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts` and `src/parser.ts` contain no reference to `window`, `document` or `localStorage`.
+4. `review()` and the existing scheduler tests are unchanged. Grading a card produces the same `fc.states` as on Day 5.
+5. After revealing a card, the four `.interval` spans are non-empty and equal `formatInterval(previewIntervals(state, today)[grade])`.
+6. The complete screen's summary always matches the grades still in the undo history (UI test 6).
+7. `package.json` still has no runtime `dependencies`. Storage keys, backup format and their tests are unchanged.
 
 ## Out of scope
 
-- Redo.
-- Undo across sessions, after a reload, or of Load/Import.
-- Persisting the undo history.
-- Auto-saving or auto-loading the textarea; "discard changes" buttons; confirm dialogs on leaving the page.
-- Any change to SM-2, the parser, the card format, `selectToday` or the backup format.
-- Statistics, card browser, multiple decks, visual redesign beyond the Undo button and the note.
+- Any change to SM-2, `selectToday`, the parser, the card format, storage keys or the backup format.
+- A separate tab for statistics or history, charts, persisted review logs, or summaries across sessions.
+- A forecast of future due counts.
+- Fixing the midnight edge case (a session that crosses local midnight restores `newSeen` into the new day on undo). It is known. Leave it alone today.
+- Redesigning the review view beyond the interval spans and the summary line.
 
 ## Response to deviations
 
-Pam reported **None.**, plus two notes:
+Dwight reported **None.**, plus one note:
 
-- **Storage tests in a new `tests/storage.test.ts`.** Agree. The spec allowed it, and it keeps storage parsing out of the slower UI file.
-- **`DEFAULT_NEW_PER_DAY` exported from `storage.ts`.** Agree. It is a single source for the default, and it is harmless.
-- **Not verified in a real browser.** Accepted, as on Day 3. jsdom tests are our evidence.
+- **The byte-for-byte storage test grades one card first**, because on a fresh profile undoing the very first grade leaves `fc.states` as `{}` and `fc.daily` with `newSeen: 0` rather than absent keys. Agree. Both read back the same as missing keys (`loadStates` gives `{}`, `loadNewSeen` gives `0`), and the "does not save an undone review" test proves that a reload after undo shows the original due count. No action needed.
 
-I checked: all four requested UI scenarios are covered (`limits new cards per day` covers the limit, raising it, and reload; `counts a new card once…` covers Again → Good). Input clamping is also tested. No action needed.
+I also checked: `hide` is pure and tested, `u` works on the complete panel while Space and `1`–`4` do not, history is cleared on Start, Back and Return, and the dirty note blocks Start both in the button state and inside `startReview()` itself. Good work.
 
-— Amy, Architect, Day 4
+— Turk, Architect, Day 5
