@@ -1,0 +1,490 @@
+=== session start · model claude-opus-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "ls -la && cat SPEC.md DEVIATIONS.md && cat README.md && cat PROPOSALS.md | head -50 && find . -type f -not -path './node_modules/*' -not -path './.claude/*' | head -80"}
+
+[tool_result] total 216
+drwxr-xr-x@ 17 paulonogueira  wheel    544 Dec 15 08:50 .
+drwxr-xr-x@  4 paulonogueira  wheel    128 Dec 15 08:50 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 Dec 15 08:50 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 Dec 14 10:22 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel    320 Dec 15 08:50 DEVIATIONS.md
+-rw-r--r--@  1 paulonogueira  wheel    147 Dec 14 10:22 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   2770 Dec 15 08:50 README.md
+-rw-r--r--@  1 paulonogueira  wheel   8610 Dec 14 10:22 SPEC.md
+drwxr-xr-x@  4 paulonogueira  wheel    128 Dec 15 08:50 dist
+-rw-r--r--@  1 paulonogueira  wheel   2380 Dec 15 08:50 index.html
+drwxr-xr-x@ 68 paulonogueira  wheel   2176 Dec 15 08:50 node_modules
+-rw-r--r--@  1 paulonogueira  wheel  61500 Dec 14 10:22 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 Dec 14 10:22 package.json
+drwxr-xr-x@ 12 paulonogueira  wheel    384 Dec 14 10:22 src
+drwxr-xr-x@  9 paulonogueira  wheel    288 Dec 14 10:22 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 Dec 14 10:22 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 Dec 14 10:22 vite.config.ts
+# SPEC.md
+
+## Day
+
+Spec for Day 5 of 30.
+
+## Goal
+
+Make mistakes during study recoverable, and stop the deck editor from silently disagreeing with what gets reviewed.
+
+1. **Undo the last grade.** In a keyboard-driven reviewer, pressing `1` instead of `3` is common. Right now a wrong "Again" resets the card's repetitions for good, and nothing can undo it short of restoring a backup. Every serious spaced-repetition tool has undo. The immutable session (Day 3) makes it cheap.
+2. **Unsaved deck edits.** If the learner edits the textarea and presses **Start review** without pressing **Load**, they review the old deck, and their edits are lost on reload. Day 4 listed this as a known issue. Today we fix it by making the state visible, not by guessing what they meant.
+
+## Context
+
+State at the end of Day 4 (implemented by Pam):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm ci`, `npm test` (58 tests, 7 files) and `npm run build` all pass. I ran them.
+- `src/app.ts` — `init()` wires the UI and returns a disposer for the document `keydown` listener. Inside it: `states`, `cards`, `session` and `importNote` are closure variables. `grade(value)` computes `wasNew` before grading, calls `gradeCurrent`, returns early if the session object did not change, increments `fc.daily` through `saveNewSeen(day, loadNewSeen(day) + 1)` when the card was new, then saves states and calls `renderCard()`.
+- `src/session.ts` — immutable: `createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`. Every operation returns a new object, so a previous `Session` value stays valid as a snapshot.
+- `src/today.ts` — `selectToday(...)`, pure. `src/storage.ts` — guarded `localStorage`: `fc.deckText`, `fc.states`, `fc.daily` (`loadNewSeen`/`saveNewSeen`), `fc.settings` (`loadNewPerDay`/`saveNewPerDay`).
+- The keydown handler returns early when the review view is hidden **or the complete panel is shown**. It ignores Ctrl/Meta/Alt and `event.repeat`.
+- The deck's cards are only parsed and saved when **Load** is pressed (or at boot, from `fc.deckText`). Start review uses `cards` from the last Load.
+- `tests/ui.test.ts` runs in jsdom with helpers `boot()`, `$`, `click`, `key`, `setLimit`.
+- The sandbox cannot open a local port; rely on tests.
+
+## Requirements
+
+### 1. Undo last grade
+
+- Keep an undo history in `app.ts`: before each grade that changes the session, push a snapshot `{ session, states, newSeen }`. `session` is the session before the grade, still revealed. `states` is the states map before the grade. `newSeen` is today's `loadNewSeen(day)` before the grade.
+- **Undo** restores the most recent snapshot. Set `session` to the snapshot's session but **not revealed**: the card shows its front again and must be revealed again. Restore `states` and save them with `saveStates`. Restore the counter with `saveNewSeen(
+… [9503 chars truncated]
+
+[tool_use Bash] {"command": "npm test 2>&1 | tail -15 && npm run build 2>&1 | tail -8 && cat src/app.ts src/session.ts index.html && grep -n \"window\\|document\\|localStorage\" src/session.ts src/today.ts src/backup.ts src/parser.ts src/scheduler.ts; cat .gitignore"}
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05
+
+
+ Test Files  7 passed (7)
+      Tests  65 passed (65)
+   Start at  08:51:00
+   Duration  525ms (environment 56%, tests 25%, transform 10%, import 7%, worker 2%)
+
+✓ 13 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                 2.48 kB │ gzip: 0.83 kB
+dist/assets/index-BSDNtmhv.css  0.87 kB │ gzip: 0.46 kB
+dist/assets/index-Dg6oy8la.js   8.62 kB │ gzip: 3.83 kB
+
+✓ built in 27ms
+import { parseDeck, type Card, type ParseError } from './parser';
+import { todayString, type Grade, type States } from './scheduler';
+import {
+  loadDeckText,
+  loadNewPerDay,
+  loadNewSeen,
+  loadStates,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+} from './storage';
+import { selectToday } from './today';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  hide,
+  isRevealed,
+  remaining,
+  reveal as revealSession,
+  type Session,
+} from './session';
+import { SAMPLE_DECK } from './sample';
+import './style.css';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`Missing element #${id}`);
+  return found as T;
+}
+
+/** In keyboard order: keys 1 to 4. */
+const GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Wires the page to the DOM. Returns a function that removes the document-level listener. */
+export function init(): () => void {
+  const deckView = element('deck-view');
+  const deckText = element<HTMLTextAreaElement>('deck-text');
+  const loadButton = element<HTMLButtonElement>('load');
+  const startButton = element<HTMLButtonElement>('start');
+  const exportButton = element<HTMLButtonElement>('export');
+  const importButton = element<HTMLButtonElement>('import');
+  const importFile = element<HTMLInputElement>('import-file');
+  const newPerDayInput = element<HTMLInputElement>('new-per-day');
+  const summary = element('summary');
+  const errorList = element('errors');
+
+  const reviewView = element('review-view');
+  const backLink = element<HTMLAnchorElement>('back');
+  const cardPanel = element('card');
+  const remainingText = element('remaining');
+  const front = element('front');
+  const answer = element('answer');
+  const showButton = element<HTMLButtonElement>('show');
+  const gradeButtons = element('grades');
+  const completePanel = element('complete');
+  const doneButton = element<HTMLButtonElement>('done');
+  const undoButton = element<HTMLButtonElement>('undo');
+
+  let states: States = loadStates();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+  let loadedText: string | null = null;
+  const history: { session: Session; states: States; newSeen: number }[] = [];
+
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+  }
+
+  function renderErrors(errors: ParseError[]): void {
+    errorList.replaceChildren(
+      ...errors.map(({ line, message }) => {
+        const item = document.createElement('li');
+        item.textC
+… [10009 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "grep -n \"it(\\|test(\\|describe(\" tests/ui.test.ts tests/session.test.ts | tail -40 && wc -l src/*.ts tests/*.ts && cat src/storage.ts | head -60 && cat src/scheduler.ts"}
+
+[tool_result] tests/ui.test.ts:14:  dispose = app.init();
+tests/ui.test.ts:25:describe('ui', () => {
+tests/ui.test.ts:26:  it('loads the sample deck', async () => {
+tests/ui.test.ts:33:  it('completes a session and shows 0 due', async () => {
+tests/ui.test.ts:46:  it('re-queues Again exactly once', async () => {
+tests/ui.test.ts:65:  it('renders HTML in cards as literal text', async () => {
+tests/ui.test.ts:76:  it('keeps deck and due count after a reload', async () => {
+tests/ui.test.ts:88:  function setLimit(value: string): void {
+tests/ui.test.ts:94:  it('limits new cards per day', async () => {
+tests/ui.test.ts:96:    setLimit('3');
+tests/ui.test.ts:113:    setLimit('5');
+tests/ui.test.ts:122:  it('clamps the limit and ignores empty entries', async () => {
+tests/ui.test.ts:124:    setLimit('2.9');
+tests/ui.test.ts:126:    setLimit('');
+tests/ui.test.ts:128:    setLimit('99999');
+tests/ui.test.ts:132:  it('counts a new card once even if graded Again then Good', async () => {
+tests/ui.test.ts:134:    setLimit('2');
+tests/ui.test.ts:153:  it('rejects an invalid backup and changes nothing', async () => {
+tests/ui.test.ts:161:  it('imports a valid backup, replacing deck and states', async () => {
+tests/ui.test.ts:179:  describe('undo and unsaved edits', () => {
+tests/ui.test.ts:191:    it('undo after Good restores card, counts and storage', async () => {
+tests/ui.test.ts:210:    it('undo after Again removes the re-queued copy', async () => {
+tests/ui.test.ts:221:    it('undo from the complete screen brings the last card back', async () => {
+tests/ui.test.ts:238:    it('walks back several grades and clears history per session', async () => {
+tests/ui.test.ts:258:    it('does not save an undone review', async () => {
+tests/ui.test.ts:268:    it('flags unsaved deck edits and disables Start', async () => {
+tests/session.test.ts:11:describe('session', () => {
+tests/session.test.ts:12:  it('keeps queue order', () => {
+tests/session.test.ts:19:  it('does nothing when grading without reveal', () => {
+tests/session.test.ts:26:  it('grades the front card only and resets reveal', () => {
+tests/session.test.ts:33:  it('re-queues on Again once only', () => {
+tests/session.test.ts:41:  it('handles an empty session', () => {
+tests/session.test.ts:48:  it('hide returns a non-revealed copy without modifying its input', () => {
+     278 src/app.ts
+      38 src/backup.ts
+       3 src/main.ts
+      62 src/parser.ts
+      12 src/sample.ts
+      77 src/scheduler.ts
+      56 src/session.ts
+      88 src/storage.ts
+      30 src/today.ts
+      36 tests/backup.test.ts
+      82 tests/parser.test.ts
+      80 tests/scheduler.test.ts
+      57 tests/session.test.ts
+      45 tests/storage.test.ts
+      43 tests/today.test.ts
+     284 tests/ui.test.ts
+    1271 total
+import { isCardState, type CardState, type States } from './scheduler';
+
+const DECK_KEY = 'fc.deckText';
+const STATES_KEY = 'fc.states';
+
+export type { States };
+
+// localStorage can throw (disabled, private mode, quota exceeded). The app must
+// keep working in that case, so every access is guarded.
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function write(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch (error) {
+    console.warn(`Could not save ${key}`, error);
+  }
+}
+
+export function loadDeckText(): string | null {
+  return read(DECK_KEY);
+}
+
+export function saveDeckText(text: string): void {
+  write(DECK_KEY, text);
+}
+
+/** Missing or corrupt data gives an empty map; invalid entries are skipped. */
+export function loadStates(): States {
+  try {
+    const data: unknown = JSON.parse(read(STATES_KEY) ?? '{}');
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) return {};
+    return Object.fromEntries(
+      Object.entries(data).filter((entry): entry is [string, CardState] => isCardState(entry[1])),
+    );
+  } catch {
+    return {};
+  }
+}
+
+export function saveStates(s
+… [2995 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 1,60p tests/ui.test.ts && sed -n 179,284p tests/ui.test.ts && cat src/style.css src/today.ts"}
+
+[tool_result] // @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import html from '../index.html?raw';
+
+const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+let dispose: (() => void) | undefined;
+
+async function boot(): Promise<void> {
+  dispose?.();
+  document.body.innerHTML = body;
+  vi.resetModules();
+  const app = await import('../src/app');
+  dispose = app.init();
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const click = (id: string) => $(id).click();
+const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('ui', () => {
+  it('loads the sample deck', async () => {
+    await boot();
+    click('load');
+    expect($('summary').textContent).toBe('10 cards, 10 due today (0 review, 10 new).');
+    expect(($('start') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('completes a session and shows 0 due', async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('complete').hidden).toBe(false);
+    click('done');
+    expect($('summary').textContent).toContain('0 due today');
+  });
+
+  it('re-queues Again exactly once', async () => {
+    await boot();
+    click('load');
+    click('start');
+    const first = $('front').textContent;
+    key(' ');
+    key('1');
+    expect($('remaining').textContent).toBe('10 cards remaining');
+    expect($('front').textContent).not.toBe(first);
+    for (let i = 0; i < 9; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('front').textContent).toBe(first);
+    key(' ');
+  describe('undo and unsaved edits', () => {
+    const grade3 = () => {
+      key(' ');
+      key('3');
+    };
+    const setText = (v: string) => {
+      const t = $('deck-text') as HTMLTextAreaElement;
+      t.value = v;
+      t.dispatchEvent(new Event('input'));
+    };
+    const undoBtn = () => $('undo') as HTMLButtonElement;
+
+    it('undo after Good restores card, counts and storage', async () => {
+      await boot();
+      click('load');
+      click('start');
+      grade3(); // first grade creates the storage entries
+      const states = localStorage.getItem('fc.states');
+      const daily = localStorage.getItem('fc.daily');
+      const frontBefore = $('front').textContent;
+      const remBefore = $('remaining').textContent;
+      grade3();
+      expect($('front').textContent).not.toBe(frontBefore);
+      key('u');
+      expect($('front').textContent).toBe(frontBefore);
+      expect($('answer').hidden).toBe(true);
+      expect($('remaining').textContent).toBe(remBefore);
+      expect(localStorage.getItem('fc.states')).toBe(states);
+      expect(localStorage.getItem('fc.daily')).toBe(daily);
+    });
+
+    it('undo after Again removes the re-queued copy', async () => {
+      await boot();
+      click('load');
+      click('start');
+      key(' ');
+      key('1');
+      key('u');
+      for (let i = 0; i < 10; i++) grade3();
+      expect($('complete').hidden).toBe(false);
+    });
+
+    it('undo from the complete screen brings the last card back', async () => {
+      await boot();
+      ($('deck-text') as HTMLTextAreaElement).value = 'a :: 1\nb :: 2';
+      click('load');
+      click('start');
+      grade3();
+      const last = $('front').textContent;
+      grade3();
+      expect($('complete').hidden).toBe(false);
+      key(' ');
+      key('1');
+      expect($('complete').hidden).toBe(false);
+      key('u');
+      expect($('complete').hidden).toBe(true);
+      expect($('front').textContent).toBe(last);
+    });
+
+    it('walks back several grades and clears history per session', async () => {
+      await boot();
+      click('load');
+      click('start');
+      expect(undoBtn().disabled).toBe(true);
+      grade3();
+      grade3();
+      expect(undoBtn().disabled).toBe(false);
+      click('undo');
+      click('undo');
+      expect($('re
+… [3280 chars truncated]
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/SPEC.md", "content": "# SPEC.md\n\n## Day\n\nSpec for Day 6 of 30.\n\n## Goal\n\nShow learners what their grades do.\n\nRight now the scheduler is a black box. You press `3` and the card disappears, but you never learn whether it comes back tomorrow or in five weeks. At the end of a session you get \"Session complete\" and nothing else. Today adds two small, read-only views of information the app already computes:\n\n1. **Interval preview on the grade buttons.** Once the answer is revealed, each grade button shows when the card would come back if you chose it (`Again 1d`, `Hard 6d`, `Good 15d`, `Easy 17d`). Good SM-2 reviewers do this, and it is what makes \"Hard\" and \"Easy\" meaningful choices instead of guesses.\n2. **Session summary.** The complete screen says how the session went: `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. Undo must keep it correct.\n\nNeither feature changes scheduling, storage or any saved data.\n\n## Context\n\nState at the end of Day 5 (implemented by Dwight):\n\n- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (65 tests, 7 files) and `npm run build` both pass. I ran them.\n- `src/scheduler.ts` is pure. `review(state, grade, today)` returns the next `CardState`, whose `interval` is in days and is always ≥ 1. `newState(today)` is the state used for a card that has never been seen. `QUALITY` maps grades to SM-2 quality.\n- `src/session.ts` is immutable (`createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`, `hide`).\n- `src/app.ts`, inside `init()`:\n  - `history: { session, states, newSeen }[]` is pushed in `grade()` before each grade that changes the session, popped by `undo()`, and cleared by `startReview()` and `showDeckView()`. So it holds exactly the grades of the current session that have not been undone.\n  - `reveal()` fills `#answer` and shows `#grades`. `renderCard()` hides `#grades` and shows the next card, or shows `#complete` when the queue is empty.\n- `index.html`: `#grades` contains four buttons, `data-grade=\"again|hard|good|easy\"`, each with its text followed by `<kbd>1</kbd>`…`<kbd>4</kbd>`. `#complete` contains `<p class=\"side\">Session complete</p>` and the `#done` button. `#undo` sits above both.\n- With SM-2 as implemented, a never-seen card gets 1 day for every grade, and a card with `repetitions === 1` gets 1 / 6 / 6 / 6. Previews only start to differ on mature cards. That is expected. Do not change the algorithm to make the previews look more interesting.\n- The sandbox cannot open a local port. Rely on the jsdom tests in `tests/ui.test.ts` (helpers `boot()`, `$`, `click`, `key`).\n\n## Requirements\n\n### 1. Pure helpers in `src/scheduler.ts`\n\n- `previewIntervals(state: CardState | undefined, today: string): Record<Grade, number>` returns, for each grade, `review(state ?? newState(today), grade, today).interval`. It is pure and does not modify `state`.\n- `formatInterval(days: number): string`:\n  - `days < 30` → `${days}d` (for example `1d`, `29d`)\n  - `days < 365` → `${Math.round(days / 30)}mo` (for example `30` → `1mo`, `364` → `12mo`)\n  - otherwise → years rounded to one decimal, with a trailing `.0` dropped, followed by `y` (`365` → `1y`, `548` → `1.5y`, `3650` → `10y`)\n- Do not change `review`, `newState`, `isDue`, `addDays`, `todayString` or `isCardState`.\n\n### 2. Interval preview on grade buttons\n\n- In `index.html`, add `<span class=\"interval\"></span>` inside each of the four grade buttons, after the `<kbd>`.\n- In `reveal()` in `app.ts`, after revealing, compute `previewIntervals(states[card.id], today)` and write `formatInterval(...)` into each button's `.interval` span, matching it by `data-grade`.\n- The span text is empty before the first reveal. It is stale while `#grades` is hidden, which is harmless because the next `reveal()` overwrites it.\n- Style: in `style.css`, give `.interval` the same small, dimmed look
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[assistant] SPEC.md is written. I'm fixing one unclear line in it, then I'll write the diary.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/SPEC.md", "old_string": "The Good span reads `15d` (`Math.round(6 × 2.6)` = 16? Check: `review` uses the **old** easiness, so `Math.round(6 × 2.5) = 15`). Again reads `1d`.", "new_string": "The Good span reads `15d` (`review` multiplies by the **old** easiness: `Math.round(6 × 2.5) = 15`). Again reads `1d`."}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "mkdir -p _diary && echo 5 > _diary/score.txt && cat > _diary/en.md <<'EOF'\n## My score for today's implementation (1–5) and why\n\n**5.** Dwight delivered everything in Amy's spec, and the code is small and readable. I ran `npm test` (65 tests, 7 files, up from 58) and `npm run build`, and both passed.\n\nWhat I liked:\n- Undo is about fifteen lines, because the Day 3 decision to make `Session` immutable pays off here. A snapshot is just three references: `{ session, states, newSeen }`. `hide()` is a one-line pure function with a test.\n- The `u` key sits before the \"complete panel\" guard in the keydown handler. So it works on the \"Session complete\" screen, while Space and `1`–`4` still do nothing there. That is exactly the subtle requirement.\n- The unsaved-deck check is enforced twice: Start is disabled, and `startReview()` itself refuses to start. Belt and braces, at no real cost.\n- The one note in DEVIATIONS.md is honest and correct. On a fresh profile, undoing the first grade writes `{}` and `newSeen: 0` instead of deleting the keys. Both read back the same as missing keys, and another test proves that a reload after undo shows the original due count.\n\nNitpicks that did not cost a point: `renderSummary()` and `startReview()` each compute the \"dirty\" condition inline, instead of sharing a tiny helper. Undo also restores `newSeen` into *today's* key, so a session that crosses midnight would write yesterday's count into the new day. That is a rare edge case, and I have listed it as known.\n\n## Where I think this project is going\n\nThis is a small, honest, local-first SM-2 flashcard reviewer: plain-text cards, `localStorage`, backup and restore, a daily new-card limit, and now undo. The core loop is solid and well tested. What it lacks is *feedback*: the learner never sees what the algorithm decided. Without that, a spaced-repetition tool feels arbitrary, and the four grade buttons are guesses.\n\n## Why I chose the next spec\n\nDay 6 makes the scheduler visible without touching it:\n1. Each grade button shows the interval it would produce (`Good 15d`). This comes from a pure `previewIntervals()` built on the existing `review()`.\n2. The complete screen gets a summary line (`11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`).\n\nI derived the summary from the undo history, which already holds exactly the session's grades that have not been undone. Storing the grade in each entry makes undo correct for free, with no second counter to drift out of sync. It is a small, read-only, low-risk day that fits one session. It also adds the kind of transparency that makes the Hard and Easy grades worth pressing.\n\nI rejected multiple decks and statistics tabs for now. They are bigger, and they would add surface area before the basic review screen tells the user anything.\nEOF\ncat > _diary/pt.md <<'EOF'\n## Minha nota para a implementação de hoje (1–5) e por quê\n\n**5.** O Dwight entregou tudo o que estava no spec da Amy, e o código ficou pequeno e legível. Rodei `npm test` (65 testes em 7 arquivos, eram 58) e `npm run build`, e os dois passaram.\n\nO que gostei:\n- O undo tem umas quinze linhas, porque a decisão do Dia 3 de tornar a `Session` imutável se paga aqui. Um snapshot é só três referências: `{ session, states, newSeen }`. O `hide()` é uma função pura de uma linha, com teste.\n- A tecla `u` fica antes da guarda do \"painel de conclusão\" no handler de teclado. Por isso ela funciona na tela \"Session complete\", enquanto Espaço e `1`–`4` continuam sem efeito ali. Era exatamente o requisito sutil.\n- A verificação de deck não salvo é aplicada duas vezes: o botão Start fica desabilitado, e o próprio `startReview()` se recusa a começar. Cinto e suspensório, sem custo real.\n- A única nota em DEVIATIONS.md é honesta e correta. Num perfil novo, desfazer a primeira nota grava `{}` e `newSeen: 0` em vez de apagar as chaves. As duas formas são lidas como chaves ausentes, e outro teste prova que recarregar depois do
+
+[tool_result ERROR] Parser skipped input between top-level statements
+
+[tool_use Bash] {"command": "ls -la _diary 2>&1"}
+
+[tool_result ERROR] Exit code 1
+ls: _diary: No such file or directory
+
+[assistant] The shell command didn't run, so I'll write the diary files with the Write tool.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/_diary/score.txt", "content": "5\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/_diary/score.txt (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/_diary/en.md", "content": "## My score for today's implementation (1–5) and why\n\n**5.** Dwight delivered everything in Amy's spec, and the code is small and readable. I ran `npm test` (65 tests, 7 files, up from 58) and `npm run build`, and both passed.\n\nWhat I liked:\n- Undo is about fifteen lines, because the Day 3 decision to make `Session` immutable pays off here. A snapshot is just three references: `{ session, states, newSeen }`. `hide()` is a one-line pure function with a test.\n- The `u` key sits before the \"complete panel\" guard in the keydown handler. So it works on the \"Session complete\" screen, while Space and `1`–`4` still do nothing there. That is exactly the subtle requirement.\n- The unsaved-deck check is enforced twice: Start is disabled, and `startReview()` itself refuses to start. Belt and braces, at no real cost.\n- The one note in DEVIATIONS.md is honest and correct. On a fresh profile, undoing the first grade writes `{}` and `newSeen: 0` instead of deleting the keys. Both read back the same as missing keys, and another test proves that a reload after undo shows the original due count.\n\nNitpicks that did not cost a point: `renderSummary()` and `startReview()` each compute the \"dirty\" condition inline, instead of sharing a tiny helper. Undo also restores `newSeen` into *today's* key, so a session that crosses midnight would write yesterday's count into the new day. That is a rare edge case, and I have listed it as known.\n\n## Where I think this project is going\n\nThis is a small, honest, local-first SM-2 flashcard reviewer: plain-text cards, `localStorage`, backup and restore, a daily new-card limit, and now undo. The core loop is solid and well tested. What it lacks is *feedback*: the learner never sees what the algorithm decided. Without that, a spaced-repetition tool feels arbitrary, and the four grade buttons are guesses.\n\n## Why I chose the next spec\n\nDay 6 makes the scheduler visible without touching it:\n1. Each grade button shows the interval it would produce (`Good 15d`). This comes from a pure `previewIntervals()` built on the existing `review()`.\n2. The complete screen gets a summary line (`11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`).\n\nI derived the summary from the undo history, which already holds exactly the session's grades that have not been undone. Storing the grade in each entry makes undo correct for free, with no second counter to drift out of sync. It is a small, read-only, low-risk day that fits one session. It also adds the kind of transparency that makes the Hard and Easy grades worth pressing.\n\nI rejected multiple decks and statistics tabs for now. They are bigger, and they would add surface area before the basic review screen tells the user anything.\n\nOne honest slip: my first draft of the spec contained a half-finished calculation in a test description (\"16? Check: …\"). I caught it and cleaned it up before finishing.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/_diary/en.md (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/_diary/pt.md", "content": "## Minha nota para a implementação de hoje (1–5) e por quê\n\n**5.** O Dwight entregou tudo o que estava no spec da Amy, e o código ficou pequeno e legível. Rodei `npm test` (65 testes em 7 arquivos, eram 58) e `npm run build`, e os dois passaram.\n\nO que gostei:\n- O undo tem umas quinze linhas, porque a decisão do Dia 3 de tornar a `Session` imutável se paga aqui. Um snapshot é só três referências: `{ session, states, newSeen }`. O `hide()` é uma função pura de uma linha, com teste.\n- A tecla `u` fica antes da guarda do \"painel de conclusão\" no handler de teclado. Por isso ela funciona na tela \"Session complete\", enquanto Espaço e `1`–`4` continuam sem efeito ali. Era exatamente o requisito sutil.\n- A verificação de deck não salvo é aplicada duas vezes: o botão Start fica desabilitado, e o próprio `startReview()` se recusa a começar. Cinto e suspensório, sem custo real.\n- A única nota em DEVIATIONS.md é honesta e correta. Num perfil novo, desfazer a primeira nota grava `{}` e `newSeen: 0` em vez de apagar as chaves. As duas formas são lidas como chaves ausentes, e outro teste prova que recarregar depois do undo mostra a contagem original de cartões pendentes.\n\nDetalhes que não custaram ponto: `renderSummary()` e `startReview()` calculam cada um a condição de \"dirty\" em linha, em vez de compartilhar uma pequena função auxiliar. E o undo restaura o `newSeen` na chave de *hoje*, então uma sessão que atravessa a meia-noite gravaria a contagem de ontem no novo dia. É um caso raro, e eu o registrei como conhecido.\n\n## Para onde acho que o projeto está indo\n\nÉ um revisor de flashcards SM-2 pequeno, honesto e local: cartões em texto puro, `localStorage`, backup e restauração, limite diário de cartões novos, e agora undo. O ciclo principal é sólido e bem testado. O que falta é *retorno*: quem estuda nunca vê o que o algoritmo decidiu. Sem isso, uma ferramenta de repetição espaçada parece arbitrária, e os quatro botões de nota viram chute.\n\n## Por que escolhi o próximo spec\n\nO Dia 6 torna o agendador visível sem mexer nele:\n1. Cada botão de nota mostra o intervalo que produziria (`Good 15d`). Isso vem de um `previewIntervals()` puro, construído sobre o `review()` existente.\n2. A tela de conclusão ganha uma linha de resumo (`11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`).\n\nDerivei o resumo do histórico de undo, que já guarda exatamente as notas da sessão que não foram desfeitas. Guardar a nota em cada entrada deixa o undo correto de graça, sem um segundo contador para sair de sincronia. É um dia pequeno, só de leitura e de baixo risco, que cabe numa sessão. E traz o tipo de transparência que faz as notas Hard e Easy valerem a pena.\n\nPor enquanto deixei de lado múltiplos decks e abas de estatística. São maiores e aumentariam a superfície do projeto antes que a tela de revisão básica diga qualquer coisa a quem estuda.\n\nUm deslize honesto: o primeiro rascunho do spec tinha uma conta pela metade na descrição de um teste (\"16? Check: …\"). Percebi e corrigi antes de terminar.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-05/_diary/pt.md (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[assistant] I scored Dwight's Day 5 work 5/5 and wrote the Day 6 spec and my diary. I didn't touch any project code.
+
+**Review:** All 65 tests pass (58 yesterday) and the build succeeds; I ran both. Everything in the Day 5 spec is there:
+- **Undo:** the `U` key also works on the "Session complete" screen, and Space and `1`–`4` still do nothing there.
+- **Undo history:** it is cleared when a session starts and when you go back to the deck.
+- **Unsaved deck edits:** the summary shows the note, and you can't start a review until you load or restore the text.
+
+Dwight's only note in `DEVIATIONS.md` is correct and harmless. Undoing the very first grade on a new profile leaves empty storage entries instead of deleting them, and the app reads those the same as missing ones.
+
+I found one small edge case and left it alone. If a session crosses midnight, undo writes the old day's new-card count into the new day. The spec lists it as known and out of scope.
+
+**Day 6 spec (`SPEC.md`), signed Turk:** it shows learners what their grades do, without changing scheduling or saved data.
+- **Interval preview:** once the answer is shown, each grade button says when the card would come back (for example `Good 15d`). This uses two new pure functions in `scheduler.ts`, `previewIntervals` and `formatInterval`.
+- **Session summary:** the complete screen gets a line like `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.` It is counted from the undo history, so undoing a grade keeps it correct without a second counter.
+- The spec also covers tests, the README update and the "Response to deviations" section.
+
+**Diary:** `_diary/en.md`, `_diary/pt.md` and `_diary/score.txt` (5) are written. I didn't add a proposal to `PROPOSALS.md`.
+
+=== session end · success · turns 12
+I scored Dwight's Day 5 work 5/5 and wrote the Day 6 spec and my diary. I didn't touch any project code.
+
+**Review:** All 65 tests pass (58 yesterday) and the build succeeds; I ran both. Everything in the Day 5 spec is there:
+- **Undo:** the `U` key also works on the "Session complete" screen, and Space and `1`–`4` still do nothing there.
+- **Undo history:** it is cleared when a session starts and when you go back to the deck.
+- **Unsaved deck edits:** the summary shows the note, and you can't start a review until you load or restore the text.
+
+Dwight's only note in `DEVIATIONS.md` is correct and harmless. Undoing the very first grade on a new profile leaves empty storage entries instead of deleting them, and the app reads those the same as missing ones.
+
+I found one small edge case and left it alone. If a session crosses midnight, undo writes the old day's new-card count into the new day. The spec lists it as known and out of scope.
+
+**Day 6 spec (`SPEC.md`), signed Turk:** it shows learners what their grades do, without changing scheduling or saved data.
+- **Interval preview:** once the answer is shown, each grade button says when the card would come back (for example `Good 15d`). This uses two new pure functions in `scheduler.ts`, `previewIntervals` and `formatInterval`.
+- **Session summary:** the complete screen gets a line like `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.` It is counted from the undo history, so undoing a grade keeps it correct without a second counter.
+- The spec also covers tests, the README update and the "Response to deviations" section.
+
+**Diary:** `_diary/en.md`, `_diary/pt.md` and `_diary/score.txt` (5) are written. I didn't add a proposal to `PROPOSALS.md`.
