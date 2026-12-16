@@ -1,0 +1,414 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/SPEC.md"}
+
+[tool_result] 1	# SPEC.md
+2	
+3	## Day
+4	
+5	Spec for Day 6 of 30.
+6	
+7	## Goal
+8	
+9	Show learners what their grades do.
+10	
+11	Right now the scheduler is a black box. You press `3` and the card disappears, but you never learn whether it comes back tomorrow or in five weeks. At the end of a session you get "Session complete" and nothing else. Today adds two small, read-only views of information the app already computes:
+12	
+13	1. **Interval preview on the grade buttons.** Once the answer is revealed, each grade button shows when the card would come back if you chose it (`Again 1d`, `Hard 6d`, `Good 15d`, `Easy 17d`). Good SM-2 reviewers do this, and it is what makes "Hard" and "Easy" meaningful choices instead of guesses.
+14	2. **Session summary.** The complete screen says how the session went: `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. Undo must keep it correct.
+15	
+16	Neither feature changes scheduling, storage or any saved data.
+17	
+18	## Context
+19	
+20	State at the end of Day 5 (implemented by Dwight):
+21	
+22	- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (65 tests, 7 files) and `npm run build` both pass. I ran them.
+23	- `src/scheduler.ts` is pure. `review(state, grade, today)` returns the next `CardState`, whose `interval` is in days and is always ≥ 1. `newState(today)` is the state used for a card that has never been seen. `QUALITY` maps grades to SM-2 quality.
+24	- `src/session.ts` is immutable (`createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`, `hide`).
+25	- `src/app.ts`, inside `init()`:
+26	  - `history: { session, states, newSeen }[]` is pushed in `grade()` before each grade that changes the session, popped by `undo()`, and cleared by `startReview()` and `showDeckView()`. So it holds exactly the grades of the current session that have not been undone.
+27	  - `reveal()` fills `#answer` and shows `#grades`. `renderCard()` hides `#grades` and shows the next card, or shows `#complete` when the queue is empty.
+28	- `index.html`: `#grades` contains four buttons, `data-grade="again|hard|good|easy"`, each with its text followed by `<kbd>1</kbd>`…`<kbd>4</kbd>`. `#complete` contains `<p class="side">Session complete</p>` and the `#done` button. `#undo` sits above both.
+29	- With SM-2 as implemented, a never-seen card gets 1 day for every grade, and a card with `repetitions === 1` gets 1 / 6 / 6 / 6. Previews only start to differ on mature cards. That is expected. Do not change the algorithm to make the previews look more interesting.
+30	- The sandbox cannot open a local port. Rely on the jsdom tests in `tests/ui.test.ts` (helpers `boot()`, `$`, `click`, `key`).
+31	
+32	## Requirements
+33	
+34	### 1. Pure helpers in `src/scheduler.ts`
+35	
+36	- `previewIntervals(state: CardState | undefined, today: string): Record<Grade, number>` returns, for each grade, `review(state ?? newState(today), grade, today).interval`. It is pure and does not modify `state`.
+37	- `formatInterval(days: number): string`:
+38	  - `days < 30` → `${days}d` (for example `1d`, `29d`)
+39	  - `days < 365` → `${Math.round(days / 30)}mo` (for example `30` → `1mo`, `364` → `12mo`)
+40	  - otherwise → years rounded to one decimal, with a trailing `.0` dropped, followed by `y` (`365` → `1y`, `548` → `1.5y`, `3650` → `10y`)
+41	- Do not change `review`, `newState`, `isDue`, `addDays`, `todayString` or `isCardState`.
+42	
+43	### 2. Interval preview on grade buttons
+44	
+45	- In `index.html`, add `<span class="interval"></span>` inside each of the four grade buttons, after the `<kbd>`.
+46	- In `reveal()` in `app.ts`, after revealing, compute `previewIntervals(states[card.id], today)` and write `formatInterval(...)` into each button's `.interval` span, matching it by `data-grade`.
+47	- The span text is empty before the first reveal. It is stale while `#grades` is hidden, which is harmless because the next `reveal()` overwrites it.
+48	- Style: in `style.css`, give `.interval` the same small, dimmed look as `kbd` (smaller font
+… [5036 chars truncated]
+
+[tool_use Bash] {"command": "find . -type f -not -path './node_modules/*' -not -path './.git/*' | head -100 && cat README.md"}
+
+[tool_result] ./index.html
+./tests/scheduler.test.ts
+./tests/parser.test.ts
+./tests/storage.test.ts
+./tests/today.test.ts
+./tests/ui.test.ts
+./tests/session.test.ts
+./tests/backup.test.ts
+./PROPOSALS.md
+./README.md
+./.gitignore
+./package-lock.json
+./package.json
+./tsconfig.json
+./SPEC.md
+./vite.config.ts
+./DEVIATIONS.md
+./src/main.ts
+./src/scheduler.ts
+./src/sample.ts
+./src/app.ts
+./src/storage.ts
+./src/today.ts
+./src/parser.ts
+./src/session.ts
+./src/style.css
+./src/backup.ts
+# Telefone sem fio
+
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). The SM-2 spaced-repetition algorithm decides when each card comes back. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+
+## Run
+
+Requires [Node.js](https://nodejs.org) (developed on Node 24).
+
+```sh
+npm install   # once
+npm start     # then open the address it prints
+```
+
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer and `1`–`4` grade it. A card graded "Again" comes back once at the end of the same session. **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups.
+
+## Test and build
+
+```sh
+npm test        # unit and jsdom UI tests
+npm run build   # type-check, then static build in dist/
+```
+
+`dist/` can be served by any static file host, from any sub-path.
+
+## Card format
+
+One card per line, written as `front :: back`:
+
+```
+# Capitals
+France :: Paris
+Japan :: Tokyo
+Brazil :: Brasília
+```
+
+- Empty lines and lines starting with `#` are ignored.
+- The line is split at the first `::`, so the back may contain `::` too.
+- Lines without `::`, with an empty side, or repeating an earlier card are reported with their line number and skipped.
+- A card is identified by its text. You can reorder lines or add new ones without losing any schedule, but editing a card makes it a new card.
+
+## Backup
+
+Your progress lives only in this browser's `localStorage`. Clearing site data or switching browser or machine loses it, so use the buttons under the deck:
+
+- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.
+- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.
+
+## Links
+
+- Diary (PT/EN): https://paulomnogueira.github.io/telefone-sem-fio
+- Rules and harness: https://github.com/PauloMNogueira/telefone-sem-fio/tree/harness
+
+[tool_use Bash] {"command": "cat src/app.ts && grep -n \"grades\" -B3 -A12 index.html && grep -n \"kbd\" -A6 src/style.css && grep -n \"export\" src/scheduler.ts && sed -n 1,60p tests/ui.test.ts && grep -n \"^  it\\|^describe\\|^  test\" tests/ui.test.ts | head -50"}
+
+[tool_result] import { parseDeck, type Card, type ParseError } from './parser';
+import { todayString, type Grade, type States } from './scheduler';
+import {
+  loadDeckText,
+  loadNewPerDay,
+  loadNewSeen,
+  loadStates,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+} from './storage';
+import { selectToday } from './today';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  hide,
+  isRevealed,
+  remaining,
+  reveal as revealSession,
+  type Session,
+} from './session';
+import { SAMPLE_DECK } from './sample';
+import './style.css';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`Missing element #${id}`);
+  return found as T;
+}
+
+/** In keyboard order: keys 1 to 4. */
+const GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Wires the page to the DOM. Returns a function that removes the document-level listener. */
+export function init(): () => void {
+  const deckView = element('deck-view');
+  const deckText = element<HTMLTextAreaElement>('deck-text');
+  const loadButton = element<HTMLButtonElement>('load');
+  const startButton = element<HTMLButtonElement>('start');
+  const exportButton = element<HTMLButtonElement>('export');
+  const importButton = element<HTMLButtonElement>('import');
+  const importFile = element<HTMLInputElement>('import-file');
+  const newPerDayInput = element<HTMLInputElement>('new-per-day');
+  const summary = element('summary');
+  const errorList = element('errors');
+
+  const reviewView = element('review-view');
+  const backLink = element<HTMLAnchorElement>('back');
+  const cardPanel = element('card');
+  const remainingText = element('remaining');
+  const front = element('front');
+  const answer = element('answer');
+  const showButton = element<HTMLButtonElement>('show');
+  const gradeButtons = element('grades');
+  const completePanel = element('complete');
+  const doneButton = element<HTMLButtonElement>('done');
+  const undoButton = element<HTMLButtonElement>('undo');
+
+  let states: States = loadStates();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+  let loadedText: string | null = null;
+  const history: { session: Session; states: States; newSeen: number }[] = [];
+
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+  }
+
+  function renderErrors(errors: ParseError[]): void {
+    errorList.replaceChildren(
+      ...errors.map(({ line, message }) => {
+        const item = document.createElement('li');
+        item.textContent = `Line ${line}: ${message}`;
+        return item;
+      }),
+    );
+  }
+
+  function loadDeck(text: string): void {
+    const result = parseDeck(text);
+    cards = result.cards;
+    loadedText = text;
+    renderErrors(result.errors);
+    renderSummary();
+  }
+
+  function showDeckView(): void {
+    history.length = 0;
+    reviewView.hidden = true;
+    deckView.hidden = false;
+    if (cards.length > 0) renderSummary();
+  }
+
+  function startReview(): void {
+    const { review, fresh } = selection();
+    const due = [...review, ...
+… [9083 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 94,152p tests/ui.test.ts; grep -n \"fc\\.\" src/storage.ts; grep -n \"id\" src/parser.ts | head; sed -n 1,12p tests/scheduler.test.ts; tail -5 tests/ui.test.ts"}
+
+[tool_result]   it('limits new cards per day', async () => {
+    await boot();
+    setLimit('3');
+    click('load');
+    expect($('summary').textContent).toBe(
+      '10 cards, 3 due today (0 review, 3 new). 7 new waiting for later days.',
+    );
+    click('start');
+    expect($('remaining').textContent).toBe('3 cards remaining');
+    for (let i = 0; i < 3; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('complete').hidden).toBe(false);
+    click('done');
+    expect($('summary').textContent).toContain('0 due today');
+    expect($('summary').textContent).toContain('7 new waiting');
+    expect(($('start') as HTMLButtonElement).disabled).toBe(true);
+
+    setLimit('5');
+    expect($('summary').textContent).toContain('2 due today (0 review, 2 new)');
+
+    await boot();
+    expect(($('new-per-day') as HTMLInputElement).value).toBe('5');
+    click('load');
+    expect($('summary').textContent).toContain('2 due today (0 review, 2 new)');
+  });
+
+  it('clamps the limit and ignores empty entries', async () => {
+    await boot();
+    setLimit('2.9');
+    expect(($('new-per-day') as HTMLInputElement).value).toBe('2');
+    setLimit('');
+    expect(($('new-per-day') as HTMLInputElement).value).toBe('2');
+    setLimit('99999');
+    expect(JSON.parse(localStorage.getItem('fc.settings')!)).toEqual({ newPerDay: 9999 });
+  });
+
+  it('counts a new card once even if graded Again then Good', async () => {
+    await boot();
+    setLimit('2');
+    click('load');
+    click('start');
+    key(' ');
+    key('1');
+    for (let i = 0; i < 2; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('complete').hidden).toBe(false);
+    expect(JSON.parse(localStorage.getItem('fc.daily')!).newSeen).toBe(2);
+  });
+
+  async function importText(text: string): Promise<void> {
+    const input = $('import-file') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File([text], 'x.json')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+  }
+
+3:const DECK_KEY = 'fc.deckText';
+4:const STATES_KEY = 'fc.states';
+51:const DAILY_KEY = 'fc.daily';
+52:const SETTINGS_KEY = 'fc.settings';
+2:  id: string;
+45:      const side = front === '' ? 'front' : 'back';
+46:      errors.push({ line, message: `Empty ${side} side` });
+50:    const id = hash(`${front}\u0000${back}`);
+51:    const firstLine = lineById.get(id);
+57:    lineById.set(id, line);
+58:    cards.push({ id, front, back, line });
+import { describe, expect, it } from 'vitest';
+import { addDays, isDue, newState, review, todayString, type Grade } from '../src/scheduler';
+
+const TODAY = '2026-03-10';
+
+describe('review', () => {
+  it('gives intervals 1, 6, 15 for three "good" grades', () => {
+    let state = newState(TODAY);
+    const intervals: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      state = review(state, 'good', TODAY);
+      intervals.push(state.interval);
+      expect($('summary').textContent).toBe('11 cards, 11 due today (0 review, 11 new).');
+      expect(($('start') as HTMLButtonElement).disabled).toBe(false);
+    });
+  });
+});
+
+[thinking] 
+
+[tool_use Bash] {"command": "python3 - <<'E'\nimport re\np='src/scheduler.ts'\ns=open(p).read()\ns+='''\n/** The interval, in days, that each grade would give the card today. Pure. */\nexport function previewIntervals(state: CardState | undefined, today: string): Record<Grade, number> {\n  const base = state ?? newState(today);\n  return {\n    again: review(base, 'again', today).interval,\n    hard: review(base, 'hard', today).interval,\n    good: review(base, 'good', today).interval,\n    easy: review(base, 'easy', today).interval,\n  };\n}\n\n/** Short label for an interval: 5d, 2mo, 1.5y. */\nexport function formatInterval(days: number): string {\n  if (days < 30) return `${days}d`;\n  if (days < 365) return `${Math.round(days / 30)}mo`;\n  return `${(days / 365).toFixed(1).replace(/\\\\.0$/, '')}y`;\n}\n'''\nopen(p,'w').write(s)\np='index.html'\ns=open(p).read()\ns=re.sub(r'(data-grade=\"\\w+\">\\w+ <kbd>\\d</kbd>)',r'\\1<span class=\"interval\"></span>',s)\ns=s.replace('<p class=\"side\">Session complete</p>\\n','<p class=\"side\">Session complete</p>\\n          <p id=\"session-summary\"></p>\\n')\nopen(p,'w').write(s)\np='src/style.css'\ns=open(p).read()\ns=s.replace('kbd {\\n  font-size: 0.75em;\\n  opacity: 0.65;\\n}','kbd {\\n  font-size: 0.75em;\\n  opacity: 0.65;\\n}\\n\\n.interval {\\n  font-size: 0.75em;\\n  opacity: 0.65;\\n  margin-left: 0.4em;\\n}')\nopen(p,'w').write(s)\np='src/app.ts'\ns=open(p).read()\ns=s.replace(\"import { todayString, type Grade, type States }\",\"import { formatInterval, previewIntervals, todayString, type Grade, type States }\")\ns=s.replace(\"newSeen: number }[] = [];\",\"newSeen: number; grade: Grade }[] = [];\")\ns=s.replace(\"history.push({ session, states, newSeen });\",\"history.push({ session, states, newSeen, grade: value });\")\ns=s.replace(\"  const doneButton =\",\"  const sessionSummary = element('session-summary');\\n  const doneButton =\")\ns=s.replace(\"\"\"    if (!card) {\n      doneButton.focus();\"\"\",\"\"\"    if (!card) {\n      const counts = { again: 0, hard: 0, good: 0, easy: 0 };\n      for (const entry of history) counts[entry.grade]++;\n      sessionSummary.textContent =\n        `${plural(history.length, 'grade')}: ${counts.again} Again, ${counts.hard} Hard, ` +\n        `${counts.good} Good, ${counts.easy} Easy.`;\n      doneButton.focus();\"\"\")\ns=s.replace(\"\"\"    gradeButtons.hidden = false;\n\"\"\",\"\"\"    gradeButtons.hidden = false;\n    const previews = previewIntervals(states[card.id], todayString(new Date()));\n    for (const button of gradeButtons.querySelectorAll<HTMLButtonElement>('button')) {\n      const span = button.querySelector('.interval');\n      if (span) span.textContent = formatInterval(previews[button.dataset.grade as Grade]);\n    }\n\"\"\")\nopen(p,'w').write(s)\n\np='tests/scheduler.test.ts'\ns=open(p).read()\ns=s.replace(\"import { addDays, isDue, newState, review,\",\"import { addDays, formatInterval, isDue, newState, previewIntervals, review,\")\ns+='''\ndescribe('previewIntervals', () => {\n  it('gives 1 day for a never-seen card', () => {\n    expect(previewIntervals(undefined, TODAY)).toEqual({ again: 1, hard: 1, good: 1, easy: 1 });\n  });\n\n  it('matches review() for a mature card and does not mutate it', () => {\n    const state = { repetitions: 2, easiness: 2.5, interval: 6, due: TODAY };\n    const copy = { ...state };\n    const p = previewIntervals(state, TODAY);\n    expect(p.again).toBe(1);\n    for (const g of ['hard', 'good', 'easy'] as Grade[]) expect(p[g]).toBe(review(state, g, TODAY).interval);\n    expect(state).toEqual(copy);\n  });\n});\n\ndescribe('formatInterval', () => {\n  it('formats days, months and years', () => {\n    const cases: [number, string][] = [\n      [1, '1d'], [29, '29d'], [30, '1mo'], [45, '2mo'], [364, '12mo'], [365, '1y'], [548, '1.5y'], [3650, '10y'],\n    ];\n    for (const [days, text] of cases) expect(formatInterval(days)).toBe(text);\n  });\n});\n'''\nopen(p,'w').write(s)\n\np='tests/ui.t
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+sh: vitest: command not found
+
+> telefone-sem-fio@0.1.0 build
+> tsc --noEmit && vite build
+
+sh: tsc: command not found
+
+[tool_use Bash] {"command": "npm install 2>&1 | tail -3; npm test 2>&1 | tail -15; npm run build 2>&1 | tail -5"}
+
+[tool_result]   run `npm fund` for details
+
+found 0 vulnerabilities
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06
+
+
+ Test Files  7 passed (7)
+      Tests  72 passed (72)
+   Start at  10:54:15
+   Duration  573ms (environment 49%, tests 24%, transform 19%, import 6%, worker 2%)
+
+dist/index.html                 2.64 kB │ gzip: 0.86 kB
+dist/assets/index-DdPVtmQo.css  0.92 kB │ gzip: 0.48 kB
+dist/assets/index-CJwjLNeK.js   9.26 kB │ gzip: 4.07 kB
+
+✓ built in 219ms
+
+[assistant] Tests and build pass. Now I'll write the handoff and diary files.
+
+[tool_use Bash] {"command": "printf 'None.\\n\\n— Oscar, Implementer, Day 6\\n' > DEVIATIONS.md && mkdir -p _diary && echo 5 > _diary/score.txt\ncat > _diary/en.md <<'E'\n## What I received\nA clear, small spec: show the interval each grade would give on the buttons, and a grade summary on the complete screen. The code was in good shape (65 tests passing, pure scheduler, immutable session).\n\n## What I did\nAdded `previewIntervals` and `formatInterval` to `scheduler.ts` (pure, `review` untouched). In `app.ts`, `reveal()` fills a new `.interval` span in each grade button. History entries now store the grade, and the complete screen builds its summary from `history`, so undo stays correct with no extra counter. Added 7 tests (scheduler and UI) and two README sentences. `npm test`: 72 passing. `npm run build`: OK. I had to run `npm install` first because node_modules was absent.\n\n## Where I deviated and why\nNowhere. DEVIATIONS.md says \"None.\"\n\n## My score for the spec I received (1–5) and why\n5. Exact file and element names, expected strings and the reasoning behind edge cases (Math.round on 45/30, old easiness). It was implementable with no guessing.\nE\ncat > _diary/pt.md <<'E'\n## O que recebi\nUma spec clara e pequena: mostrar nos botões o intervalo que cada nota daria e um resumo das notas na tela final. O código estava em boa forma (65 testes passando, scheduler puro, sessão imutável).\n\n## O que fiz\nAdicionei `previewIntervals` e `formatInterval` em `scheduler.ts` (puras, `review` intocado). Em `app.ts`, `reveal()` preenche um novo `span.interval` em cada botão de nota. As entradas do histórico agora guardam a nota, e a tela final monta o resumo a partir do `history`, então o desfazer continua correto sem contador extra. Adicionei 7 testes (scheduler e UI) e duas frases no README. `npm test`: 72 passando. `npm run build`: OK. Precisei rodar `npm install` antes, pois não havia node_modules.\n\n## Onde me desviei e por quê\nEm lugar nenhum. DEVIATIONS.md diz \"None.\"\n\n## Minha nota para a spec recebida (1–5) e por quê\n5. Nomes exatos de arquivos e elementos, strings esperadas e o raciocínio dos casos de borda (Math.round em 45/30, easiness antigo). Dava para implementar sem adivinhar nada.\nE"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] Day 6 is done: the grade buttons now show when each grade would bring the card back, and the complete screen counts the session's grades. `npm test` passes with 72 tests (65 before), and `npm run build` succeeds. The jsdom UI tests cover the UI; I didn't open the app in a browser.
+
+- **Scheduler:** I added `previewIntervals` and `formatInterval` to `src/scheduler.ts`. `review` and the other existing functions are unchanged.
+- **Interval preview:** each grade button has a new `.interval` span, which `reveal()` fills in once the answer is shown. The CSS gives it the same small, dimmed look as `kbd`.
+- **Session summary:** history entries now store the grade, and the complete screen builds its text from them. Undo therefore stays correct without a separate counter.
+- **Tests and README:** I added 7 tests (scheduler and UI) and two sentences to the README.
+- **Setup:** `node_modules` was missing, so I ran `npm install` first.
+- **Handoff:** `DEVIATIONS.md` says "None.", and the diary files are written, with a spec score of 5.
+
+=== session end · success · turns 8
+Day 6 is done: the grade buttons now show when each grade would bring the card back, and the complete screen counts the session's grades. `npm test` passes with 72 tests (65 before), and `npm run build` succeeds. The jsdom UI tests cover the UI; I didn't open the app in a browser.
+
+- **Scheduler:** I added `previewIntervals` and `formatInterval` to `src/scheduler.ts`. `review` and the other existing functions are unchanged.
+- **Interval preview:** each grade button has a new `.interval` span, which `reveal()` fills in once the answer is shown. The CSS gives it the same small, dimmed look as `kbd`.
+- **Session summary:** history entries now store the grade, and the complete screen builds its text from them. Undo therefore stays correct without a separate counter.
+- **Tests and README:** I added 7 tests (scheduler and UI) and two sentences to the README.
+- **Setup:** `node_modules` was missing, so I ran `npm install` first.
+- **Handoff:** `DEVIATIONS.md` says "None.", and the diary files are written, with a spec score of 5.

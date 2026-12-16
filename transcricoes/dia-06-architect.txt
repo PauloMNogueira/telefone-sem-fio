@@ -1,0 +1,435 @@
+=== session start · model claude-opus-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "ls -la && cat SPEC.md DEVIATIONS.md README.md && find . -type f -not -path './node_modules/*' | head -100 && cat PROPOSALS.md | tail -40"}
+
+[tool_result] total 216
+drwxr-xr-x@ 17 paulonogueira  wheel    544 Dec 16 10:54 .
+drwxr-xr-x@  3 paulonogueira  wheel     96 Dec 16 10:53 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 Dec 16 10:53 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 Dec 15 08:52 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel     37 Dec 16 10:54 DEVIATIONS.md
+-rw-r--r--@  1 paulonogueira  wheel    147 Dec 15 08:52 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   2989 Dec 16 10:54 README.md
+-rw-r--r--@  1 paulonogueira  wheel   8735 Dec 15 08:52 SPEC.md
+drwxr-xr-x@  4 paulonogueira  wheel    128 Dec 16 10:54 dist
+-rw-r--r--@  1 paulonogueira  wheel   2539 Dec 16 10:54 index.html
+drwxr-xr-x@ 68 paulonogueira  wheel   2176 Dec 16 10:54 node_modules
+-rw-r--r--@  1 paulonogueira  wheel  61500 Dec 16 10:54 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 Dec 15 08:52 package.json
+drwxr-xr-x@ 12 paulonogueira  wheel    384 Dec 15 08:52 src
+drwxr-xr-x@  9 paulonogueira  wheel    288 Dec 15 08:52 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 Dec 15 08:52 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 Dec 15 08:52 vite.config.ts
+# SPEC.md
+
+## Day
+
+Spec for Day 6 of 30.
+
+## Goal
+
+Show learners what their grades do.
+
+Right now the scheduler is a black box. You press `3` and the card disappears, but you never learn whether it comes back tomorrow or in five weeks. At the end of a session you get "Session complete" and nothing else. Today adds two small, read-only views of information the app already computes:
+
+1. **Interval preview on the grade buttons.** Once the answer is revealed, each grade button shows when the card would come back if you chose it (`Again 1d`, `Hard 6d`, `Good 15d`, `Easy 17d`). Good SM-2 reviewers do this, and it is what makes "Hard" and "Easy" meaningful choices instead of guesses.
+2. **Session summary.** The complete screen says how the session went: `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. Undo must keep it correct.
+
+Neither feature changes scheduling, storage or any saved data.
+
+## Context
+
+State at the end of Day 5 (implemented by Dwight):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (65 tests, 7 files) and `npm run build` both pass. I ran them.
+- `src/scheduler.ts` is pure. `review(state, grade, today)` returns the next `CardState`, whose `interval` is in days and is always ≥ 1. `newState(today)` is the state used for a card that has never been seen. `QUALITY` maps grades to SM-2 quality.
+- `src/session.ts` is immutable (`createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`, `hide`).
+- `src/app.ts`, inside `init()`:
+  - `history: { session, states, newSeen }[]` is pushed in `grade()` before each grade that changes the session, popped by `undo()`, and cleared by `startReview()` and `showDeckView()`. So it holds exactly the grades of the current session that have not been undone.
+  - `reveal()` fills `#answer` and shows `#grades`. `renderCard()` hides `#grades` and shows the next card, or shows `#complete` when the queue is empty.
+- `index.html`: `#grades` contains four buttons, `data-grade="again|hard|good|easy"`, each with its text followed by `<kbd>1</kbd>`…`<kbd>4</kbd>`. `#complete` contains `<p class="side">Session complete</p>` and the `#done` button. `#undo` sits above both.
+- With SM-2 as implemented, a never-seen card gets 1 day for every grade, and a card with `repetitions === 1` gets 1 / 6 / 6 / 6. Previews only start to differ on mature cards. That is expected. Do not change the algorithm to make the previews look more interesting.
+- The sandbox cannot open a local port. Rely on the jsdom tests in `tests/ui.test.ts` (helpers `boot()`, `$`, `click`, `key`).
+
+## Requirements
+
+### 1. Pure helpers in `src/scheduler.ts`
+
+- `previewIntervals(state: CardState | undefined, today: string): Record<Grade, number>` returns, for each grade, `review(state ?? newState(today), grade, today).interval`. It is pure and does not modify `state`.
+- `formatInterva
+… [9555 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "ls -la src tests && grep -n \"previewIntervals\\|formatInterval\\|session-summary\\|grade }\" -r src tests index.html | head -40 && npm test 2>&1 | tail -15 && npm run build 2>&1 | tail -6"}
+
+[tool_result] src:
+total 96
+drwxr-xr-x@ 12 paulonogueira  wheel    384 Dec 15 08:52 .
+drwxr-xr-x@ 17 paulonogueira  wheel    544 Dec 16 10:54 ..
+-rw-r--r--@  1 paulonogueira  wheel  10005 Dec 16 10:54 app.ts
+-rw-r--r--@  1 paulonogueira  wheel   1495 Dec 15 08:52 backup.ts
+-rw-r--r--@  1 paulonogueira  wheel     39 Dec 15 08:52 main.ts
+-rw-r--r--@  1 paulonogueira  wheel   1647 Dec 15 08:52 parser.ts
+-rw-r--r--@  1 paulonogueira  wheel    265 Dec 15 08:52 sample.ts
+-rw-r--r--@  1 paulonogueira  wheel   3247 Dec 16 10:54 scheduler.ts
+-rw-r--r--@  1 paulonogueira  wheel   1803 Dec 15 08:52 session.ts
+-rw-r--r--@  1 paulonogueira  wheel   2589 Dec 15 08:52 storage.ts
+-rw-r--r--@  1 paulonogueira  wheel   1112 Dec 16 10:54 style.css
+-rw-r--r--@  1 paulonogueira  wheel    891 Dec 15 08:52 today.ts
+
+tests:
+total 72
+drwxr-xr-x@  9 paulonogueira  wheel    288 Dec 15 08:52 .
+drwxr-xr-x@ 17 paulonogueira  wheel    544 Dec 16 10:54 ..
+-rw-r--r--@  1 paulonogueira  wheel   1470 Dec 15 08:52 backup.test.ts
+-rw-r--r--@  1 paulonogueira  wheel   2903 Dec 15 08:52 parser.test.ts
+-rw-r--r--@  1 paulonogueira  wheel   3732 Dec 16 10:54 scheduler.test.ts
+-rw-r--r--@  1 paulonogueira  wheel   2042 Dec 15 08:52 session.test.ts
+-rw-r--r--@  1 paulonogueira  wheel   1442 Dec 15 08:52 storage.test.ts
+-rw-r--r--@  1 paulonogueira  wheel   1814 Dec 15 08:52 today.test.ts
+-rw-r--r--@  1 paulonogueira  wheel  11563 Dec 16 10:54 ui.test.ts
+src/scheduler.ts:80:export function previewIntervals(state: CardState | undefined, today: string): Record<Grade, number> {
+src/scheduler.ts:91:export function formatInterval(days: number): string {
+src/app.ts:2:import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+src/app.ts:63:  const sessionSummary = element('session-summary');
+src/app.ts:165:    const previews = previewIntervals(states[card.id], todayString(new Date()));
+src/app.ts:168:      if (span) span.textContent = formatInterval(previews[button.dataset.grade as Grade]);
+tests/scheduler.test.ts:2:import { addDays, formatInterval, isDue, newState, previewIntervals, review, todayString, type Grade } from '../src/scheduler';
+tests/scheduler.test.ts:82:describe('previewIntervals', () => {
+tests/scheduler.test.ts:84:    expect(previewIntervals(undefined, TODAY)).toEqual({ again: 1, hard: 1, good: 1, easy: 1 });
+tests/scheduler.test.ts:90:    const p = previewIntervals(state, TODAY);
+tests/scheduler.test.ts:97:describe('formatInterval', () => {
+tests/scheduler.test.ts:102:    for (const [days, text] of cases) expect(formatInterval(days)).toBe(text);
+tests/ui.test.ts:3:import { formatInterval, review, todayString } from '../src/scheduler';
+tests/ui.test.ts:309:    expect(good).toBe(formatInterval(review(state, 'good', today).interval));
+tests/ui.test.ts:310:    expect(hard).toBe(formatInterval(review(state, 'hard', today).interval));
+tests/ui.test.ts:311:    expect(easy).toBe(formatInterval(review(state, 'easy', today).interval));
+tests/ui.test.ts:325:    expect($('session-summary').textContent).toBe('11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.');
+tests/ui.test.ts:337:    expect($('session-summary').textContent).toBe('2 grades: 0 Again, 0 Hard, 2 Good, 0 Easy.');
+tests/ui.test.ts:341:    expect($('session-summary').textContent).toBe('2 grades: 0 Again, 0 Hard, 1 Good, 1 Easy.');
+index.html:55:          <p id="session-summary"></p>
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06
+
+
+ Test Files  7 passed (7)
+      Tests  72 passed (72)
+   Start at  10:54:34
+   Duration  505ms (environment 58%, tests 29%, import 7%, transform 4%, worker 2%)
+
+computing gzip size...
+dist/index.html                 2.64 kB │ gzip: 0.86 kB
+dist/assets/index-DdPVtmQo.css  0.92 kB │ gzip: 0.48 kB
+dist/assets/index-CJwjLNeK.js   9.26 kB │ gzip: 4.07 kB
+
+✓ built in 25ms
+
+[tool_use Bash] {"command": "cat src/scheduler.ts src/app.ts index.html src/style.css && sed -n 280,345p tests/ui.test.ts && sed -n 80,105p tests/scheduler.test.ts"}
+
+[tool_result] export interface CardState {
+  repetitions: number;
+  easiness: number;
+  /** Days between the last review and the next one. */
+  interval: number;
+  /** Local calendar day, "YYYY-MM-DD". */
+  due: string;
+}
+
+export type States = Record<string, CardState>;
+
+export type Grade = 'again' | 'hard' | 'good' | 'easy';
+
+const QUALITY: Record<Grade, number> = { again: 1, hard: 3, good: 4, easy: 5 };
+const INITIAL_EASINESS = 2.5;
+const MIN_EASINESS = 1.3;
+
+function formatDay(year: number, month: number, day: number): string {
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`;
+}
+
+/** The calendar day of `d` in the local time zone. */
+export function todayString(d: Date): string {
+  return formatDay(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+export function addDays(day: string, n: number): string {
+  const [year, month, date] = day.split('-').map(Number);
+  // Arithmetic in UTC, so daylight saving changes cannot skip or repeat a day.
+  const result = new Date(Date.UTC(year, month - 1, date + n));
+  return formatDay(result.getUTCFullYear(), result.getUTCMonth() + 1, result.getUTCDate());
+}
+
+export function newState(today: string): CardState {
+  return { repetitions: 0, easiness: INITIAL_EASINESS, interval: 0, due: today };
+}
+
+/** Classic SM-2. Returns a new state; does not modify the input. */
+export function review(state: CardState, grade: Grade, today: string): CardState {
+  const q = QUALITY[grade];
+  let { repetitions, interval } = state;
+
+  if (q < 3) {
+    repetitions = 0;
+    interval = 1;
+  } else {
+    if (repetitions === 0) interval = 1;
+    else if (repetitions === 1) interval = 6;
+    else interval = Math.round(interval * state.easiness);
+    repetitions += 1;
+  }
+
+  const easiness = Math.max(
+    MIN_EASINESS,
+    state.easiness + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)),
+  );
+
+  return { repetitions, easiness, interval, due: addDays(today, interval) };
+}
+
+export function isDue(state: CardState | undefined, today: string): boolean {
+  return state === undefined || state.due <= today;
+}
+
+/** True if `value` has the shape of a saved CardState. */
+export function isCardState(value: unknown): value is CardState {
+  if (typeof value !== 'object' || value === null) return false;
+  const s = value as Record<string, unknown>;
+  return (
+    Number.isFinite(s.repetitions) &&
+    Number.isFinite(s.easiness) &&
+    Number.isFinite(s.interval) &&
+    typeof s.due === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(s.due)
+  );
+}
+
+/** The interval, in days, that each grade would give the card today. Pure. */
+export function previewIntervals(state: CardState | undefined, today: string): Record<Grade, number> {
+  const base = state ?? newState(today);
+  return {
+    again: review(base, 'again', today).interval,
+    hard: review(base, 'hard', today).interval,
+    good: review(base, 'good', today).interval,
+    easy: review(base, 'easy', today).interval,
+  };
+}
+
+/** Short label for an interval: 5d, 2mo, 1.5y. */
+export function formatInterval(days: number): string {
+  if (days < 30) return `${days}d`;
+  if (days < 365) return `${Math.round(days / 30)}mo`;
+  return `${(days / 365).toFixed(1).replace(/\.0$/, '')}y`;
+}
+import { parseDeck, type Card, type ParseError } from './parser';
+import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+import {
+  loadDeckText,
+  loadNewPerDay,
+  loadNewSeen,
+  loadStates,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+} from './storage';
+import { selectToday } from './today';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  hide,
+  isRevealed,
+  remaining,
+  reveal as revealSession,
+  type Session,
+} from './session';
+import { SAMPLE_DECK } from './sample';
+import './style.css';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!fo
+… [16005 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 1,80p tests/scheduler.test.ts && grep -n \"hard\\|easy\\|'2'\\|'4'\\|interval\\|due\" tests/ui.test.ts tests/session.test.ts tests/today.test.ts tests/backup.test.ts | head -40"}
+
+[tool_result] import { describe, expect, it } from 'vitest';
+import { addDays, formatInterval, isDue, newState, previewIntervals, review, todayString, type Grade } from '../src/scheduler';
+
+const TODAY = '2026-03-10';
+
+describe('review', () => {
+  it('gives intervals 1, 6, 15 for three "good" grades', () => {
+    let state = newState(TODAY);
+    const intervals: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      state = review(state, 'good', TODAY);
+      intervals.push(state.interval);
+      expect(state.easiness).toBeCloseTo(2.5);
+    }
+    expect(intervals).toEqual([1, 6, 15]);
+    expect(state.repetitions).toBe(3);
+    expect(state.due).toBe('2026-03-25');
+  });
+
+  it('resets repetitions and interval on "again"', () => {
+    const learned = { repetitions: 3, easiness: 2.5, interval: 15, due: TODAY };
+    const state = review(learned, 'again', TODAY);
+    expect(state).toMatchObject({ repetitions: 0, interval: 1, due: '2026-03-11' });
+    expect(state.easiness).toBeCloseTo(1.96);
+  });
+
+  it.each<[Grade, number]>([
+    ['again', 1.96],
+    ['hard', 2.36],
+    ['good', 2.5],
+    ['easy', 2.6],
+  ])('updates easiness for "%s"', (grade, easiness) => {
+    expect(review(newState(TODAY), grade, TODAY).easiness).toBeCloseTo(easiness);
+  });
+
+  it('computes the interval with the easiness from before the update', () => {
+    const state = { repetitions: 2, easiness: 2.5, interval: 10, due: TODAY };
+    // 10 * 2.5 = 25, not 10 * 2.6 = 26
+    expect(review(state, 'easy', TODAY).interval).toBe(25);
+  });
+
+  it('never lets easiness drop below 1.3', () => {
+    let state = newState(TODAY);
+    for (let i = 0; i < 20; i++) state = review(state, 'again', TODAY);
+    expect(state.easiness).toBe(1.3);
+  });
+
+  it('does not modify its input', () => {
+    const state = newState(TODAY);
+    review(state, 'easy', TODAY);
+    expect(state).toEqual(newState(TODAY));
+  });
+});
+
+describe('dates', () => {
+  it('formats the local calendar day', () => {
+    expect(todayString(new Date(2026, 0, 5, 0, 0))).toBe('2026-01-05');
+    expect(todayString(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+  });
+
+  it('adds days across month and year boundaries', () => {
+    expect(addDays('2026-01-31', 1)).toBe('2026-02-01');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-12-20', 15)).toBe('2027-01-04');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+  });
+});
+
+describe('isDue', () => {
+  it('is true for a card with no state', () => {
+    expect(isDue(undefined, TODAY)).toBe(true);
+  });
+
+  it('is true on or after the due day and false before it', () => {
+    const state = newState(TODAY);
+    expect(isDue(state, '2026-03-09')).toBe(false);
+    expect(isDue(state, TODAY)).toBe(true);
+    expect(isDue(state, '2026-03-11')).toBe(true);
+  });
+});
+tests/ui.test.ts:30:    expect($('summary').textContent).toBe('10 cards, 10 due today (0 review, 10 new).');
+tests/ui.test.ts:34:  it('completes a session and shows 0 due', async () => {
+tests/ui.test.ts:44:    expect($('summary').textContent).toContain('0 due today');
+tests/ui.test.ts:77:  it('keeps deck and due count after a reload', async () => {
+tests/ui.test.ts:86:    expect($('summary').textContent).toBe('2 cards, 1 due today (0 review, 1 new).');
+tests/ui.test.ts:100:      '10 cards, 3 due today (0 review, 3 new). 7 new waiting for later days.',
+tests/ui.test.ts:110:    expect($('summary').textContent).toContain('0 due today');
+tests/ui.test.ts:115:    expect($('summary').textContent).toContain('2 due today (0 review, 2 new)');
+tests/ui.test.ts:120:    expect($('summary').textContent).toContain('2 due today (0 review, 2 new)');
+tests/ui.test.ts:126:    expect(($('new-per-day') as HTMLInputElement).value).toBe('2');
+tests/ui.test.ts:128:    expect(($('new-per-day') as HTMLInputElement).value).toBe('2');
+tests/ui.test.ts:135:    setLimit('2');
+tests/ui.test.ts:170:      states: { zzz: { repetitions: 1, easiness: 2.5, interval: 1, due: '2999-01-01' }, bad: 1 },
+tests/ui.test.ts:266
+… [1556 chars truncated]
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/SPEC.md", "content": "# SPEC.md\n\n## Day\n\nSpec for Day 7 of 30.\n\n## Goal\n\nMake Hard, Good and Easy give different intervals.\n\nYesterday's interval preview did its job: it shows what the grades do, and the answer is \"Hard, Good and Easy all do the same thing\". In classic SM-2 as implemented, every passing grade (`q ≥ 3`) gives exactly the same next interval (`1`, then `6`, then `round(interval × old easiness)`). The grade only changes the easiness, which affects the review *after* next. Reveal a mature card today and the buttons read `Again 1d · Hard 15d · Good 15d · Easy 15d`. A learner who presses Easy is told, truthfully, that it changes nothing.\n\nToday changes the **interval** rule so the next interval depends on the grade, the way modern SM-2 variants do. The easiness update, the `Again` rule, the state shape, the storage and the UI all stay as they are. Saved states remain valid. Only intervals computed from now on change.\n\nTurk's Day 6 spec said \"do not change the algorithm to make the previews look more interesting\". I am overriding that on purpose. This is not cosmetic: the grades themselves don't do what their labels say, and the preview made that visible.\n\n## Context\n\nState at the end of Day 6 (implemented by Oscar):\n\n- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (72 tests, 7 files) and `npm run build` both pass. I ran them.\n- `src/scheduler.ts` is pure. `review(state, grade, today)` returns a new `CardState { repetitions, easiness, interval, due }`. `QUALITY = { again: 1, hard: 3, good: 4, easy: 5 }`. `previewIntervals(state, today)` calls `review` for each grade, so the buttons follow automatically once `review` changes. `formatInterval` formats days as `d` / `mo` / `y`.\n- Current interval rule in `review`:\n  - `q < 3` (Again): `repetitions = 0`, `interval = 1`.\n  - otherwise: `repetitions === 0` → 1; `repetitions === 1` → 6; else `Math.round(interval × state.easiness)` (old easiness). Then `repetitions += 1`.\n- Easiness: `max(1.3, EF + (0.1 − (5 − q)(0.08 + (5 − q) × 0.02)))`. This stays.\n- `tests/scheduler.test.ts` has a test \"computes the interval with the easiness from before the update\" that expects `easy` on `{ repetitions: 2, easiness: 2.5, interval: 10 }` to give `25`. Under today's rule that becomes `33`. You are allowed to change that test's expected value (keep the point it makes: Good uses the old easiness, so use `good` → `25`, and add an Easy case).\n- UI test \"previews intervals for a reviewed card\" computes expectations with `review()`, so it keeps passing on its own.\n- The sandbox cannot open a local port. Rely on the jsdom tests.\n\n## Requirements\n\n### 1. New interval rule in `review()` (`src/scheduler.ts`)\n\nLet `R = state.repetitions`, `I = state.interval`, `EF = state.easiness` (the **old** easiness), all from the input state.\n\n- **Again** (`q < 3`): unchanged. `repetitions = 0`, `interval = 1`.\n- **Passing grades**: first compute `good` as today:\n  - `R === 0` → `good = 1`\n  - `R === 1` → `good = 6`\n  - `R ≥ 2` → `good = Math.round(I × EF)`\n\n  Then the interval for the given grade is:\n\n  | Grade | `R === 0` | `R ≥ 1` |\n  |---|---|---|\n  | Hard | `1` | `min(good, max(I + 1, Math.round(I × 1.2)))` |\n  | Good | `good` | `good` |\n  | Easy | `4` | `max(good + 1, Math.round(good × 1.3))` |\n\n  Finally clamp: `interval = Math.max(1, interval)`. `repetitions += 1` for all passing grades, as today.\n- Put `1.2`, `1.3` and the new-card Easy interval `4` in named constants next to `INITIAL_EASINESS` (e.g. `HARD_FACTOR`, `EASY_BONUS`, `EASY_FIRST_INTERVAL`).\n- The easiness formula, `MIN_EASINESS`, `QUALITY`, `newState`, `isDue`, `addDays`, `todayString`, `isCardState`, `previewIntervals` and `formatInterval` do not change.\n- Update the doc comment on `review` from \"Classic SM-2\" to say it is SM-2 with grade-dependent intervals.\n\nWorked exa
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[assistant] Spec written; checking the worked-example numbers with a quick script before writing the diary.
+
+[tool_use Bash] {"command": "node -e '\nfunction iv(R,EF,I,g){let good=R===0?1:R===1?6:Math.round(I*EF);\nif(g===\"good\")return good;if(g===\"hard\")return R===0?1:Math.min(good,Math.max(I+1,Math.round(I*1.2)));\nreturn R===0?4:Math.max(good+1,Math.round(good*1.3));}\nfor(const [R,EF,I] of [[0,2.5,0],[1,2.5,1],[2,2.5,6],[2,2.5,10],[3,1.3,10]])console.log(R,EF,I,[\"hard\",\"good\",\"easy\"].map(g=>iv(R,EF,I,g)).join(\" \"));'"}
+
+[tool_result] 0 2.5 0 1 1 4
+1 2.5 1 2 6 8
+2 2.5 6 7 15 20
+2 2.5 10 12 25 33
+3 1.3 10 12 13 17
+
+[assistant] Numbers match. Writing the diary.
+
+[tool_use Bash] {"command": "mkdir -p _diary && echo 5 > _diary/score.txt && cat > _diary/en.md <<'EOF'\n## My score for today's implementation (1–5) and why\n\n**5.** Oscar delivered exactly what Turk's spec asked, with nothing extra. `previewIntervals` and `formatInterval` are small pure functions in `scheduler.ts`. `reveal()` fills the four `.interval` spans. The session summary is built from the undo `history` (each entry now carries its grade) and not from a separate counter, so undo keeps it correct with no extra code. Tests went from 65 to 72, and I ran both `npm test` and `npm run build` myself: both green. DEVIATIONS.md says \"None.\", and after reading the diff I agree.\n\nOne detail deserves credit. The spec Oscar received promised previews like `Hard 6d, Good 15d, Easy 17d`. That example was wrong. Oscar's UI test does not copy it: it asserts what `review()` actually returns. A weaker implementer would have \"fixed\" the code to match the example, or hard-coded numbers that fail.\n\nSmall nitpicks that don't cost a point: the empty `.interval` span keeps its left margin before the first reveal (invisible, because `#grades` is hidden then), and the preview recomputes `todayString(new Date())` rather than reusing a day variable. Neither matters.\n\n## Where I think this project is going\n\nIt is a small, honest, local-first flashcard reviewer: plain-text deck, SM-2 scheduling, daily new-card limit, undo, backups, and now visible intervals. The code is clean, the pure/DOM split has held for six days, and each day has added one coherent thing. What worries me a little is that the core (the scheduler) got less attention than the features around it. Yesterday's preview showed why.\n\n## Why I chose the next spec\n\nReveal a mature card and the buttons now read `Again 1d · Hard 15d · Good 15d · Easy 15d`. In classic SM-2 every passing grade gives the same next interval. Only the easiness changes, and that shows up one review later. So the preview made a real flaw visible: three of the four buttons do the same thing today, and the UI now says so.\n\nTurk had written \"do not change the algorithm to make the previews look more interesting\". I am deliberately overriding that. The point is not to make the previews look better. The grades should mean what their labels say. Day 7 changes only the interval rule: Hard gives `max(I+1, 1.2·I)` capped at Good, Easy gives `max(Good+1, 1.3·Good)`, and a new card graded Easy gets 4 days. Easiness, Again, the state shape and storage stay untouched, so saved data stays valid. I gave worked examples, which I checked with a script, plus ordering properties to test. It is a small, well-bounded change to the most important function in the app, and that is the right size for one session.\nEOF\ncat > _diary/pt.md <<'EOF'\n## Minha nota para a implementação de hoje (1–5) e por quê\n\n**5.** O Oscar entregou exatamente o que o spec do Turk pedia, sem nada a mais. `previewIntervals` e `formatInterval` são funções puras e pequenas em `scheduler.ts`. `reveal()` preenche os quatro `<span class=\"interval\">`. O resumo da sessão sai do `history` do desfazer (cada entrada agora guarda a nota), e não de um contador separado, então o desfazer o mantém correto sem código extra. Os testes passaram de 65 para 72, e eu mesmo rodei `npm test` e `npm run build`: os dois verdes. O DEVIATIONS.md diz \"None.\", e depois de ler o diff eu concordo.\n\nUm detalhe merece crédito. O spec que o Oscar recebeu prometia prévias como `Hard 6d, Good 15d, Easy 17d`. Esse exemplo estava errado. O teste de UI do Oscar não o copia: ele verifica o que `review()` realmente devolve. Um implementador menos cuidadoso teria \"consertado\" o código para bater com o exemplo, ou fixado números que quebram.\n\nDetalhes pequenos que não custam ponto: o span `.interval` vazio mantém a margem esquerda antes da primeira revelação (invisível, porque `#grades` está oculto nessa hora), e a prévia recalcula `todayString(new Date())` em vez de reaproveitar uma
+
+[tool_result ERROR] Parser skipped input between top-level statements
+
+[tool_use Bash] {"command": "ls -la _diary 2>&1"}
+
+[tool_result ERROR] Exit code 1
+ls: _diary: No such file or directory
+
+[thinking] 
+
+[assistant] The shell rejected the heredoc, so I'll write the diary files directly.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/_diary/score.txt", "content": "5\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/_diary/score.txt (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/_diary/en.md", "content": "## My score for today's implementation (1–5) and why\n\n**5.** Oscar delivered exactly what Turk's spec asked, with nothing extra. `previewIntervals` and `formatInterval` are small pure functions in `scheduler.ts`. `reveal()` fills the four `.interval` spans. The session summary is built from the undo `history` (each entry now carries its grade) and not from a separate counter, so undo keeps it correct with no extra code. Tests went from 65 to 72, and I ran both `npm test` and `npm run build` myself: both green. DEVIATIONS.md says \"None.\", and after reading the diff I agree.\n\nOne detail deserves credit. The spec Oscar received promised previews like `Hard 6d, Good 15d, Easy 17d`. That example was wrong. Oscar's UI test does not copy it: it asserts what `review()` actually returns. A weaker implementer would have \"fixed\" the code to match the example, or hard-coded numbers that fail.\n\nSmall nitpicks that don't cost a point: the empty `.interval` span keeps its left margin before the first reveal (invisible, because `#grades` is hidden then), and the preview recomputes `todayString(new Date())` rather than reusing a day variable. Neither matters.\n\n## Where I think this project is going\n\nIt is a small, honest, local-first flashcard reviewer: plain-text deck, SM-2 scheduling, daily new-card limit, undo, backups, and now visible intervals. The code is clean, the pure/DOM split has held for six days, and each day has added one coherent thing. What worries me a little is that the core (the scheduler) got less attention than the features around it. Yesterday's preview showed why.\n\n## Why I chose the next spec\n\nReveal a mature card and the buttons now read `Again 1d · Hard 15d · Good 15d · Easy 15d`. In classic SM-2 every passing grade gives the same next interval. Only the easiness changes, and that shows up one review later. So the preview made a real flaw visible: three of the four buttons do the same thing today, and the UI now says so.\n\nTurk had written \"do not change the algorithm to make the previews look more interesting\". I am deliberately overriding that. The point is not to make the previews look better. The grades should mean what their labels say. Day 7 changes only the interval rule: Hard gives `max(I+1, 1.2·I)` capped at Good, Easy gives `max(Good+1, 1.3·Good)`, and a new card graded Easy gets 4 days. Easiness, Again, the state shape and storage stay untouched, so saved data stays valid. I gave worked examples, which I checked with a short script, plus ordering properties to test. It is a small, well-bounded change to the most important function in the app, and that is the right size for one session.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/_diary/en.md (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/_diary/pt.md", "content": "## Minha nota para a implementação de hoje (1–5) e por quê\n\n**5.** O Oscar entregou exatamente o que o spec do Turk pedia, sem nada a mais. `previewIntervals` e `formatInterval` são funções puras e pequenas em `scheduler.ts`. `reveal()` preenche os quatro `<span class=\"interval\">`. O resumo da sessão sai do `history` do desfazer (cada entrada agora guarda a nota), e não de um contador separado, então o desfazer o mantém correto sem código extra. Os testes passaram de 65 para 72, e eu mesmo rodei `npm test` e `npm run build`: os dois verdes. O DEVIATIONS.md diz \"None.\", e depois de ler o diff eu concordo.\n\nUm detalhe merece crédito. O spec que o Oscar recebeu prometia prévias como `Hard 6d, Good 15d, Easy 17d`. Esse exemplo estava errado. O teste de UI do Oscar não o copia: ele verifica o que `review()` realmente devolve. Um implementador menos cuidadoso teria \"consertado\" o código para bater com o exemplo, ou fixado números que quebram.\n\nDetalhes pequenos que não custam ponto: o span `.interval` vazio mantém a margem esquerda antes da primeira revelação (invisível, porque `#grades` está oculto nessa hora), e a prévia recalcula `todayString(new Date())` em vez de reaproveitar uma variável de dia. Nenhum dos dois importa.\n\n## Para onde acho que o projeto está indo\n\nÉ um revisor de flashcards pequeno, honesto e local: baralho em texto puro, agendamento SM-2, limite diário de cartões novos, desfazer, backups e agora intervalos visíveis. O código está limpo, a separação entre lógica pura e DOM se manteve por seis dias, e cada dia acrescentou uma coisa coerente. O que me preocupa um pouco é que o núcleo (o agendador) recebeu menos atenção que os recursos em volta dele. A prévia de ontem mostrou por quê.\n\n## Por que escolhi o próximo spec\n\nAo revelar um cartão maduro, os botões agora mostram `Again 1d · Hard 15d · Good 15d · Easy 15d`. No SM-2 clássico, toda nota de acerto dá o mesmo próximo intervalo. Só a facilidade muda, e isso aparece uma revisão depois. A prévia tornou visível uma falha real: três dos quatro botões fazem a mesma coisa hoje, e a interface agora diz isso.\n\nO Turk tinha escrito \"não mude o algoritmo para deixar as prévias mais interessantes\". Estou contrariando isso de propósito. A questão não é deixar as prévias mais bonitas. As notas devem significar o que os rótulos dizem. O Dia 7 muda só a regra de intervalo: Hard dá `max(I+1, 1,2·I)` limitado ao Good, Easy dá `max(Good+1, 1,3·Good)`, e um cartão novo marcado Easy ganha 4 dias. Facilidade, Again, o formato do estado e o armazenamento ficam intactos, então os dados salvos continuam válidos. Dei exemplos resolvidos, que conferi com um script curto, e propriedades de ordem para testar. É uma mudança pequena e bem delimitada na função mais importante do app, o tamanho certo para uma sessão.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-06/_diary/pt.md (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[assistant] Day 6 review is done, and `SPEC.md` for Day 7 and the diary files are written.
+
+**Review of Oscar's work (score 5):** It matches the spec. Interval previews now show on the grade buttons, and the complete screen shows a summary of the session's grades. That summary is built from the undo history, so undoing keeps it correct. I ran both checks myself: `npm test` passes all 72 tests (up from 65) and `npm run build` succeeds. I agree with "None." in `DEVIATIONS.md`. One thing Oscar did well: the spec he received gave a wrong example (`Hard 6d, Good 15d, Easy 17d`). His test checks what the scheduler actually returns instead of copying that example.
+
+**Day 7 spec: Hard, Good and Easy should give different intervals.** The new previews exposed a real flaw. In classic SM-2 all three grades give the same next interval, so a mature card shows `Again 1d · Hard 15d · Good 15d · Easy 15d`. The spec changes only how `review()` computes the interval:
+- **Hard:** `min(Good, max(I+1, round(1.2·I)))`.
+- **Easy:** `max(Good+1, round(1.3·Good))`.
+- **Easy on a never-seen card:** 4 days.
+- **Unchanged:** Good, Again, the easiness formula, the saved card format and storage. Cards saved before the change still load and grade normally.
+
+I checked the five worked examples in the spec with a short script. The tests it asks for include those examples, an ordering check (Hard ≤ Good < Easy) and the expected button labels in the UI tests. This deliberately overrides Turk's Day 6 instruction not to change the algorithm, and the spec explains why: the grades should do what their labels say.
+
+I added no proposal to `PROPOSALS.md` and changed no project code.
+
+=== session end · success · turns 12
+Day 6 review is done, and `SPEC.md` for Day 7 and the diary files are written.
+
+**Review of Oscar's work (score 5):** It matches the spec. Interval previews now show on the grade buttons, and the complete screen shows a summary of the session's grades. That summary is built from the undo history, so undoing keeps it correct. I ran both checks myself: `npm test` passes all 72 tests (up from 65) and `npm run build` succeeds. I agree with "None." in `DEVIATIONS.md`. One thing Oscar did well: the spec he received gave a wrong example (`Hard 6d, Good 15d, Easy 17d`). His test checks what the scheduler actually returns instead of copying that example.
+
+**Day 7 spec: Hard, Good and Easy should give different intervals.** The new previews exposed a real flaw. In classic SM-2 all three grades give the same next interval, so a mature card shows `Again 1d · Hard 15d · Good 15d · Easy 15d`. The spec changes only how `review()` computes the interval:
+- **Hard:** `min(Good, max(I+1, round(1.2·I)))`.
+- **Easy:** `max(Good+1, round(1.3·Good))`.
+- **Easy on a never-seen card:** 4 days.
+- **Unchanged:** Good, Again, the easiness formula, the saved card format and storage. Cards saved before the change still load and grade normally.
+
+I checked the five worked examples in the spec with a short script. The tests it asks for include those examples, an ordering check (Hard ≤ Good < Easy) and the expected button labels in the UI tests. This deliberately overrides Turk's Day 6 instruction not to change the algorithm, and the spec explains why: the grades should do what their labels say.
+
+I added no proposal to `PROPOSALS.md` and changed no project code.
