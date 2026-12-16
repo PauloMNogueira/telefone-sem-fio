@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, isDue, newState, review, todayString, type Grade } from '../src/scheduler';
+import { addDays, formatInterval, isDue, newState, previewIntervals, review, todayString, type Grade } from '../src/scheduler';
 
 const TODAY = '2026-03-10';
 
@@ -76,5 +76,29 @@ describe('isDue', () => {
     expect(isDue(state, '2026-03-09')).toBe(false);
     expect(isDue(state, TODAY)).toBe(true);
     expect(isDue(state, '2026-03-11')).toBe(true);
+  });
+});
+
+describe('previewIntervals', () => {
+  it('gives 1 day for a never-seen card', () => {
+    expect(previewIntervals(undefined, TODAY)).toEqual({ again: 1, hard: 1, good: 1, easy: 1 });
+  });
+
+  it('matches review() for a mature card and does not mutate it', () => {
+    const state = { repetitions: 2, easiness: 2.5, interval: 6, due: TODAY };
+    const copy = { ...state };
+    const p = previewIntervals(state, TODAY);
+    expect(p.again).toBe(1);
+    for (const g of ['hard', 'good', 'easy'] as Grade[]) expect(p[g]).toBe(review(state, g, TODAY).interval);
+    expect(state).toEqual(copy);
+  });
+});
+
+describe('formatInterval', () => {
+  it('formats days, months and years', () => {
+    const cases: [number, string][] = [
+      [1, '1d'], [29, '29d'], [30, '1mo'], [45, '2mo'], [364, '12mo'], [365, '1y'], [548, '1.5y'], [3650, '10y'],
+    ];
+    for (const [days, text] of cases) expect(formatInterval(days)).toBe(text);
   });
 });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatInterval, review, todayString } from '../src/scheduler';
 import html from '../index.html?raw';
 
 const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
@@ -280,5 +281,63 @@ describe('ui', () => {
       expect($('summary').textContent).toBe('11 cards, 11 due today (0 review, 11 new).');
       expect(($('start') as HTMLButtonElement).disabled).toBe(false);
     });
+  });
+
+  const intervals = () => [...document.querySelectorAll('#grades .interval')].map((e) => e.textContent);
+
+  it('previews 1d on every button for a never-seen card', async () => {
+    await boot();
+    click('load');
+    click('start');
+    key(' ');
+    expect(intervals()).toEqual(['1d', '1d', '1d', '1d']);
+  });
+
+  it('previews intervals for a reviewed card', async () => {
+    const today = todayString(new Date());
+    const state = { repetitions: 2, easiness: 2.5, interval: 6, due: today };
+    localStorage.setItem('fc.deckText', 'A :: B');
+    const { parseDeck } = await import('../src/parser');
+    const id = parseDeck('A :: B').cards[0].id;
+    localStorage.setItem('fc.states', JSON.stringify({ [id]: state }));
+    await boot();
+    click('load');
+    click('start');
+    key(' ');
+    const [again, hard, good, easy] = intervals();
+    expect(again).toBe('1d');
+    expect(good).toBe(formatInterval(review(state, 'good', today).interval));
+    expect(hard).toBe(formatInterval(review(state, 'hard', today).interval));
+    expect(easy).toBe(formatInterval(review(state, 'easy', today).interval));
+    expect(again).not.toBe(good);
+  });
+
+  it('summarizes a session with an Again', async () => {
+    await boot();
+    click('load');
+    click('start');
+    key(' ');
+    key('1');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('session-summary').textContent).toBe('11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.');
+  });
+
+  it('keeps the summary correct after undo', async () => {
+    localStorage.setItem('fc.deckText', 'A :: B\nC :: D');
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 2; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('session-summary').textContent).toBe('2 grades: 0 Again, 0 Hard, 2 Good, 0 Easy.');
+    key('u');
+    key(' ');
+    key('4');
+    expect($('session-summary').textContent).toBe('2 grades: 0 Again, 0 Hard, 1 Good, 1 Easy.');
   });
 });

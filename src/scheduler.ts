@@ -75,3 +75,21 @@ export function isCardState(value: unknown): value is CardState {
     /^\d{4}-\d{2}-\d{2}$/.test(s.due)
   );
 }
+
+/** The interval, in days, that each grade would give the card today. Pure. */
+export function previewIntervals(state: CardState | undefined, today: string): Record<Grade, number> {
+  const base = state ?? newState(today);
+  return {
+    again: review(base, 'again', today).interval,
+    hard: review(base, 'hard', today).interval,
+    good: review(base, 'good', today).interval,
+    easy: review(base, 'easy', today).interval,
+  };
+}
+
+/** Short label for an interval: 5d, 2mo, 1.5y. */
+export function formatInterval(days: number): string {
+  if (days < 30) return `${days}d`;
+  if (days < 365) return `${Math.round(days / 30)}mo`;
+  return `${(days / 365).toFixed(1).replace(/\.0$/, '')}y`;
+}

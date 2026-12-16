@@ -1,5 +1,5 @@
 import { parseDeck, type Card, type ParseError } from './parser';
-import { todayString, type Grade, type States } from './scheduler';
+import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
 import {
   loadDeckText,
   loadNewPerDay,
@@ -60,6 +60,7 @@ export function init(): () => void {
   const showButton = element<HTMLButtonElement>('show');
   const gradeButtons = element('grades');
   const completePanel = element('complete');
+  const sessionSummary = element('session-summary');
   const doneButton = element<HTMLButtonElement>('done');
   const undoButton = element<HTMLButtonElement>('undo');
 
@@ -68,7 +69,7 @@ export function init(): () => void {
   let session: Session = createSession([]);
   let importNote = '';
   let loadedText: string | null = null;
-  const history: { session: Session; states: States; newSeen: number }[] = [];
+  const history: { session: Session; states: States; newSeen: number; grade: Grade }[] = [];
 
   let newPerDay = loadNewPerDay();
   newPerDayInput.value = String(newPerDay);
@@ -134,6 +135,11 @@ export function init(): () => void {
     cardPanel.hidden = !card;
     completePanel.hidden = Boolean(card);
     if (!card) {
+      const counts = { again: 0, hard: 0, good: 0, easy: 0 };
+      for (const entry of history) counts[entry.grade]++;
+      sessionSummary.textContent =
+        `${plural(history.length, 'grade')}: ${counts.again} Again, ${counts.hard} Hard, ` +
+        `${counts.good} Good, ${counts.easy} Easy.`;
       doneButton.focus();
       return;
     }
@@ -156,6 +162,11 @@ export function init(): () => void {
     answer.hidden = false;
     showButton.hidden = true;
     gradeButtons.hidden = false;
+    const previews = previewIntervals(states[card.id], todayString(new Date()));
+    for (const button of gradeButtons.querySelectorAll<HTMLButtonElement>('button')) {
+      const span = button.querySelector('.interval');
+      if (span) span.textContent = formatInterval(previews[button.dataset.grade as Grade]);
+    }
   }
 
   function grade(value: Grade): void {
@@ -165,7 +176,7 @@ export function init(): () => void {
     const result = gradeCurrent(session, value, states, day);
     if (result.session === session) return;
     const newSeen = loadNewSeen(day);
-    history.push({ session, states, newSeen });
+    history.push({ session, states, newSeen, grade: value });
     if (wasNew) saveNewSeen(day, newSeen + 1);
     session = result.session;
     states = result.states;
