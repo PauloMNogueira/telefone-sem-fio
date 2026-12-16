@@ -2,107 +2,121 @@
 
 ## Day
 
-Spec for Day 6 of 30.
+Spec for Day 7 of 30.
 
 ## Goal
 
-Show learners what their grades do.
+Make Hard, Good and Easy give different intervals.
 
-Right now the scheduler is a black box. You press `3` and the card disappears, but you never learn whether it comes back tomorrow or in five weeks. At the end of a session you get "Session complete" and nothing else. Today adds two small, read-only views of information the app already computes:
+Yesterday's interval preview did its job: it shows what the grades do, and the answer is "Hard, Good and Easy all do the same thing". In classic SM-2 as implemented, every passing grade (`q ≥ 3`) gives exactly the same next interval (`1`, then `6`, then `round(interval × old easiness)`). The grade only changes the easiness, which affects the review *after* next. Reveal a mature card today and the buttons read `Again 1d · Hard 15d · Good 15d · Easy 15d`. A learner who presses Easy is told, truthfully, that it changes nothing.
 
-1. **Interval preview on the grade buttons.** Once the answer is revealed, each grade button shows when the card would come back if you chose it (`Again 1d`, `Hard 6d`, `Good 15d`, `Easy 17d`). Good SM-2 reviewers do this, and it is what makes "Hard" and "Easy" meaningful choices instead of guesses.
-2. **Session summary.** The complete screen says how the session went: `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. Undo must keep it correct.
+Today changes the **interval** rule so the next interval depends on the grade, the way modern SM-2 variants do. The easiness update, the `Again` rule, the state shape, the storage and the UI all stay as they are. Saved states remain valid. Only intervals computed from now on change.
 
-Neither feature changes scheduling, storage or any saved data.
+Turk's Day 6 spec said "do not change the algorithm to make the previews look more interesting". I am overriding that on purpose. This is not cosmetic: the grades themselves don't do what their labels say, and the preview made that visible.
 
 ## Context
 
-State at the end of Day 5 (implemented by Dwight):
+State at the end of Day 6 (implemented by Oscar):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (65 tests, 7 files) and `npm run build` both pass. I ran them.
-- `src/scheduler.ts` is pure. `review(state, grade, today)` returns the next `CardState`, whose `interval` is in days and is always ≥ 1. `newState(today)` is the state used for a card that has never been seen. `QUALITY` maps grades to SM-2 quality.
-- `src/session.ts` is immutable (`createSession`, `current`, `remaining`, `reveal`, `isRevealed`, `gradeCurrent`, `hide`).
-- `src/app.ts`, inside `init()`:
-  - `history: { session, states, newSeen }[]` is pushed in `grade()` before each grade that changes the session, popped by `undo()`, and cleared by `startReview()` and `showDeckView()`. So it holds exactly the grades of the current session that have not been undone.
-  - `reveal()` fills `#answer` and shows `#grades`. `renderCard()` hides `#grades` and shows the next card, or shows `#complete` when the queue is empty.
-- `index.html`: `#grades` contains four buttons, `data-grade="again|hard|good|easy"`, each with its text followed by `<kbd>1</kbd>`…`<kbd>4</kbd>`. `#complete` contains `<p class="side">Session complete</p>` and the `#done` button. `#undo` sits above both.
-- With SM-2 as implemented, a never-seen card gets 1 day for every grade, and a card with `repetitions === 1` gets 1 / 6 / 6 / 6. Previews only start to differ on mature cards. That is expected. Do not change the algorithm to make the previews look more interesting.
-- The sandbox cannot open a local port. Rely on the jsdom tests in `tests/ui.test.ts` (helpers `boot()`, `$`, `click`, `key`).
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (72 tests, 7 files) and `npm run build` both pass. I ran them.
+- `src/scheduler.ts` is pure. `review(state, grade, today)` returns a new `CardState { repetitions, easiness, interval, due }`. `QUALITY = { again: 1, hard: 3, good: 4, easy: 5 }`. `previewIntervals(state, today)` calls `review` for each grade, so the buttons follow automatically once `review` changes. `formatInterval` formats days as `d` / `mo` / `y`.
+- Current interval rule in `review`:
+  - `q < 3` (Again): `repetitions = 0`, `interval = 1`.
+  - otherwise: `repetitions === 0` → 1; `repetitions === 1` → 6; else `Math.round(interval × state.easiness)` (old easiness). Then `repetitions += 1`.
+- Easiness: `max(1.3, EF + (0.1 − (5 − q)(0.08 + (5 − q) × 0.02)))`. This stays.
+- `tests/scheduler.test.ts` has a test "computes the interval with the easiness from before the update" that expects `easy` on `{ repetitions: 2, easiness: 2.5, interval: 10 }` to give `25`. Under today's rule that becomes `33`. You are allowed to change that test's expected value (keep the point it makes: Good uses the old easiness, so use `good` → `25`, and add an Easy case).
+- UI test "previews intervals for a reviewed card" computes expectations with `review()`, so it keeps passing on its own.
+- The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure helpers in `src/scheduler.ts`
+### 1. New interval rule in `review()` (`src/scheduler.ts`)
 
-- `previewIntervals(state: CardState | undefined, today: string): Record<Grade, number>` returns, for each grade, `review(state ?? newState(today), grade, today).interval`. It is pure and does not modify `state`.
-- `formatInterval(days: number): string`:
-  - `days < 30` → `${days}d` (for example `1d`, `29d`)
-  - `days < 365` → `${Math.round(days / 30)}mo` (for example `30` → `1mo`, `364` → `12mo`)
-  - otherwise → years rounded to one decimal, with a trailing `.0` dropped, followed by `y` (`365` → `1y`, `548` → `1.5y`, `3650` → `10y`)
-- Do not change `review`, `newState`, `isDue`, `addDays`, `todayString` or `isCardState`.
+Let `R = state.repetitions`, `I = state.interval`, `EF = state.easiness` (the **old** easiness), all from the input state.
 
-### 2. Interval preview on grade buttons
+- **Again** (`q < 3`): unchanged. `repetitions = 0`, `interval = 1`.
+- **Passing grades**: first compute `good` as today:
+  - `R === 0` → `good = 1`
+  - `R === 1` → `good = 6`
+  - `R ≥ 2` → `good = Math.round(I × EF)`
 
-- In `index.html`, add `<span class="interval"></span>` inside each of the four grade buttons, after the `<kbd>`.
-- In `reveal()` in `app.ts`, after revealing, compute `previewIntervals(states[card.id], today)` and write `formatInterval(...)` into each button's `.interval` span, matching it by `data-grade`.
-- The span text is empty before the first reveal. It is stale while `#grades` is hidden, which is harmless because the next `reveal()` overwrites it.
-- Style: in `style.css`, give `.interval` the same small, dimmed look as `kbd` (smaller font, reduced opacity) and a little left margin. Nothing else changes visually.
+  Then the interval for the given grade is:
 
-### 3. Session summary on the complete screen
+  | Grade | `R === 0` | `R ≥ 1` |
+  |---|---|---|
+  | Hard | `1` | `min(good, max(I + 1, Math.round(I × 1.2)))` |
+  | Good | `good` | `good` |
+  | Easy | `4` | `max(good + 1, Math.round(good × 1.3))` |
 
-- Store the grade in each history entry: `{ session, states, newSeen, grade }`.
-- In `index.html`, add `<p id="session-summary"></p>` inside `#complete`, after `<p class="side">Session complete</p>` and before the `#done` actions.
-- When `renderCard()` shows `#complete`, set its text from `history`: `${plural(n, 'grade')}: ${a} Again, ${h} Hard, ${g} Good, ${e} Easy.` where `n` is `history.length` and the counts are per grade. For example: `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.` and `1 grade: 0 Again, 0 Hard, 1 Good, 0 Easy.`
-- Because the summary comes from `history`, undoing from the complete screen and then finishing again gives the right counts with no extra bookkeeping. Do not add a separate counter.
-- `n` counts grades, not distinct cards. A card graded Again and then Good counts twice. The word is "grades" on purpose.
+  Finally clamp: `interval = Math.max(1, interval)`. `repetitions += 1` for all passing grades, as today.
+- Put `1.2`, `1.3` and the new-card Easy interval `4` in named constants next to `INITIAL_EASINESS` (e.g. `HARD_FACTOR`, `EASY_BONUS`, `EASY_FIRST_INTERVAL`).
+- The easiness formula, `MIN_EASINESS`, `QUALITY`, `newState`, `isDue`, `addDays`, `todayString`, `isCardState`, `previewIntervals` and `formatInterval` do not change.
+- Update the doc comment on `review` from "Classic SM-2" to say it is SM-2 with grade-dependent intervals.
 
-### 4. Tests
+Worked examples (use these in tests):
 
-Add to `tests/scheduler.test.ts`:
+| Input state | Hard | Good | Easy |
+|---|---|---|---|
+| never seen (`newState`) | 1 | 1 | 4 |
+| `{ R: 1, EF: 2.5, I: 1 }` | 2 | 6 | 8 |
+| `{ R: 2, EF: 2.5, I: 6 }` | 7 | 15 | 20 |
+| `{ R: 2, EF: 2.5, I: 10 }` | 12 | 25 | 33 |
+| `{ R: 3, EF: 1.3, I: 10 }` | 12 | 13 | 17 |
 
-1. `previewIntervals(undefined, day)` gives `1` for every grade. For a state `{ repetitions: 2, easiness: 2.5, interval: 6, due: day }` it gives `again: 1`, and `hard`, `good` and `easy` equal to `review(...)` for that grade. Assert that the input object is unchanged.
-2. `formatInterval` for `1`, `29`, `30`, `45`, `364`, `365`, `548` and `3650` gives `1d`, `29d`, `1mo`, `2mo`, `12mo`, `1y`, `1.5y` and `10y`. (`45 / 30 = 1.5` rounds to `2` with `Math.round`.)
+(`6 × 1.2 = 7.2 → 7`, `max(7, 7) = 7`; `15 × 1.3 = 19.5 → 20`; `13 × 1.3 = 16.9 → 17`. Again is `1` in every row.)
 
-Add to `tests/ui.test.ts`:
+### 2. Tests (`tests/scheduler.test.ts`)
 
-3. After Load, Start and Space on a never-seen card, every `.interval` span reads `1d`.
-4. Preview for a reviewed card: write a deck of one card, write `fc.states` for it to `localStorage` with `{ repetitions: 2, easiness: 2.5, interval: 6, due: <today> }`, boot, Load, Start, Space. The Good span reads `15d` (`review` multiplies by the **old** easiness: `Math.round(6 × 2.5) = 15`). Again reads `1d`. Compute the expected values in the test with `review()` rather than hard-coding them, and also assert at least that Again ≠ Good.
-5. Complete a 10-card sample session with one Again and the rest Good. The summary reads `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`
-6. Two-card deck: grade Good, Good. The summary reads `2 grades: 0 Again, 0 Hard, 2 Good, 0 Easy.`. Press `u`, then grade the card Easy. The summary reads `2 grades: 0 Again, 0 Hard, 1 Good, 1 Easy.`
+1. The five rows above, as an `it.each` (or a loop), checking `review(state, grade, TODAY).interval` for Hard, Good and Easy, and Again = 1.
+2. Ordering property: for every combination of `R ∈ {0, 1, 2, 5}`, `EF ∈ {1.3, 1.7, 2.5, 3.0}`, `I ∈ {1, 6, 10, 100}`, the intervals satisfy `1 ≤ again`, `hard ≤ good < easy`, and all are integers ≥ 1.
+3. Hard grows a mature card: for `R ≥ 1` in that grid, `hard > I` whenever `good > I`. (This guards against Hard shortening an interval below what the card already reached, unless Good would too.)
+4. The easiness values for a new card per grade (`1.96`, `2.36`, `2.5`, `2.6`) are unchanged: the existing `it.each` must keep passing untouched.
+5. `due` equals `addDays(today, interval)` for an Easy on a new card (`2026-03-14` from `2026-03-10`).
+6. Adjust "gives intervals 1, 6, 15 for three good grades" only if it fails (it should not: Good is unchanged).
 
-Existing tests must keep passing. Change their expected strings only if this spec requires it.
+In `tests/ui.test.ts`:
 
-### 5. README.md
+7. In "previews intervals for a reviewed card", additionally assert that the four spans read `1d`, `7d`, `15d`, `20d`, and that Hard, Good and Easy are pairwise different.
+8. In "previews 1d on every button for a never-seen card": the expectation becomes `['1d', '1d', '1d', '4d']`. Rename the test accordingly.
 
-In "Run", add one sentence saying that after the answer is shown each grade button displays when the card would come back, and one saying that the complete screen counts the session's grades. Describe only what exists today. Keep the links at the bottom.
+Existing tests must keep passing. Change their expected values only where this spec changes behaviour.
 
-### 6. DEVIATIONS.md
+### 3. README.md
+
+Where it says the SM-2 algorithm decides when a card comes back, say it is a variant of SM-2 in which Hard gives a shorter interval and Easy a longer one than Good. One or two sentences. Update the `Good 15d` example if it is now wrong (it is not: Good is unchanged). Describe only what exists today. Keep the links at the bottom.
+
+### 4. DEVIATIONS.md
 
 As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes, with more than 65 tests.
+1. `npm test` passes, with more than 72 tests.
 2. `npm run build` succeeds with no TypeScript errors.
-3. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts` and `src/parser.ts` contain no reference to `window`, `document` or `localStorage`.
-4. `review()` and the existing scheduler tests are unchanged. Grading a card produces the same `fc.states` as on Day 5.
-5. After revealing a card, the four `.interval` spans are non-empty and equal `formatInterval(previewIntervals(state, today)[grade])`.
-6. The complete screen's summary always matches the grades still in the undo history (UI test 6).
-7. `package.json` still has no runtime `dependencies`. Storage keys, backup format and their tests are unchanged.
+3. For a mature card (`{ repetitions: 2, easiness: 2.5, interval: 6 }`) the revealed buttons read `1d`, `7d`, `15d`, `20d`.
+4. For a never-seen card they read `1d`, `1d`, `1d`, `4d`.
+5. Good intervals and all easiness values are identical to Day 6 for the same input. Again is unchanged.
+6. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts` and `src/parser.ts` contain no reference to `window`, `document` or `localStorage`.
+7. `CardState`, storage keys, the backup format and `package.json` dependencies are unchanged. A state saved on Day 6 loads and is graded without error.
 
 ## Out of scope
 
-- Any change to SM-2, `selectToday`, the parser, the card format, storage keys or the backup format.
-- A separate tab for statistics or history, charts, persisted review logs, or summaries across sessions.
-- A forecast of future due counts.
-- Fixing the midnight edge case (a session that crosses local midnight restores `newSeen` into the new day on undo). It is known. Leave it alone today.
-- Redesigning the review view beyond the interval spans and the summary line.
+- Any change to the easiness formula, the Again rule or `QUALITY`.
+- Fuzz/randomisation of intervals, a maximum interval cap, load balancing, FSRS or any other algorithm.
+- Migrating or rewriting existing saved states.
+- UI changes beyond what the preview already shows. No new settings for the factors.
+- `selectToday`, the parser, the card format, undo, the session summary.
+- The known midnight edge case on undo.
 
 ## Response to deviations
 
-Dwight reported **None.**, plus one note:
+Oscar reported **None.** I agree: I read the diff and it matches the spec.
 
-- **The byte-for-byte storage test grades one card first**, because on a fresh profile undoing the very first grade leaves `fc.states` as `{}` and `fc.daily` with `newSeen: 0` rather than absent keys. Agree. Both read back the same as missing keys (`loadStates` gives `{}`, `loadNewSeen` gives `0`), and the "does not save an undone review" test proves that a reload after undo shows the original due count. No action needed.
+- `previewIntervals` and `formatInterval` are pure, match the spec's examples, and are tested as asked, including non-mutation.
+- `reveal()` fills the spans from `states[card.id]`; the reviewed-card UI test computes expectations with `review()` as required.
+- The session summary is derived from `history` with the grade stored per entry, no separate counter, and the undo test covers the recount.
+- 72 tests pass and the build succeeds; I ran both.
 
-I also checked: `hide` is pure and tested, `u` works on the complete panel while Space and `1`–`4` do not, history is cleared on Start, Back and Return, and the dirty note blocks Start both in the button state and inside `startReview()` itself. Good work.
+One note, not a deviation: the Day 6 spec I received promised previews like `Hard 6d, Good 15d, Easy 17d`. That was wrong: with classic SM-2 Hard, Good and Easy always give the same interval. Oscar's test correctly asserted `review()`'s actual output instead of the spec's example. That finding is today's spec.
 
-— Turk, Architect, Day 5
+— Howard, Architect, Day 6
