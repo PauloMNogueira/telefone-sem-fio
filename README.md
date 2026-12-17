@@ -1,6 +1,6 @@
 # Telefone sem fio
 
-A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). The SM-2 spaced-repetition algorithm decides when each card comes back. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). A variant of the SM-2 spaced-repetition algorithm decides when each card comes back: Hard gives a shorter interval than Good, and Easy a longer one. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
 
 ## Run
 

@@ -14,6 +14,12 @@ export type Grade = 'again' | 'hard' | 'good' | 'easy';
 const QUALITY: Record<Grade, number> = { again: 1, hard: 3, good: 4, easy: 5 };
 const INITIAL_EASINESS = 2.5;
 const MIN_EASINESS = 1.3;
+/** Hard grows a mature interval by about this factor (at least one day). */
+const HARD_FACTOR = 1.2;
+/** Easy multiplies the Good interval by this (at least one extra day). */
+const EASY_BONUS = 1.3;
+/** Interval, in days, after an Easy on a never-seen card. */
+const EASY_FIRST_INTERVAL = 4;
 
 function formatDay(year: number, month: number, day: number): string {
   const pad = (n: number, width: number) => String(n).padStart(width, '0');
@@ -36,7 +42,7 @@ export function newState(today: string): CardState {
   return { repetitions: 0, easiness: INITIAL_EASINESS, interval: 0, due: today };
 }
 
-/** Classic SM-2. Returns a new state; does not modify the input. */
+/** SM-2 with grade-dependent intervals (Hard < Good < Easy). Returns a new state; does not modify the input. */
 export function review(state: CardState, grade: Grade, today: string): CardState {
   const q = QUALITY[grade];
   let { repetitions, interval } = state;
@@ -45,9 +51,21 @@ export function review(state: CardState, grade: Grade, today: string): CardState
     repetitions = 0;
     interval = 1;
   } else {
-    if (repetitions === 0) interval = 1;
-    else if (repetitions === 1) interval = 6;
-    else interval = Math.round(interval * state.easiness);
+    let good: number;
+    if (repetitions === 0) good = 1;
+    else if (repetitions === 1) good = 6;
+    else good = Math.round(interval * state.easiness);
+
+    if (grade === 'hard') {
+      interval =
+        repetitions === 0 ? 1 : Math.min(good, Math.max(interval + 1, Math.round(interval * HARD_FACTOR)));
+    } else if (grade === 'easy') {
+      interval =
+        repetitions === 0 ? EASY_FIRST_INTERVAL : Math.max(good + 1, Math.round(good * EASY_BONUS));
+    } else {
+      interval = good;
+    }
+    interval = Math.max(1, interval);
     repetitions += 1;
   }
 
