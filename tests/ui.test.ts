@@ -285,12 +285,12 @@ describe('ui', () => {
 
   const intervals = () => [...document.querySelectorAll('#grades .interval')].map((e) => e.textContent);
 
-  it('previews 1d on every button for a never-seen card', async () => {
+  it('previews 1d, 1d, 1d, 4d for a never-seen card', async () => {
     await boot();
     click('load');
     click('start');
     key(' ');
-    expect(intervals()).toEqual(['1d', '1d', '1d', '1d']);
+    expect(intervals()).toEqual(['1d', '1d', '1d', '4d']);
   });
 
   it('previews intervals for a reviewed card', async () => {
@@ -310,6 +310,8 @@ describe('ui', () => {
     expect(hard).toBe(formatInterval(review(state, 'hard', today).interval));
     expect(easy).toBe(formatInterval(review(state, 'easy', today).interval));
     expect(again).not.toBe(good);
+    expect([again, hard, good, easy]).toEqual(['1d', '7d', '15d', '20d']);
+    expect(new Set([hard, good, easy]).size).toBe(3);
   });
 
   it('summarizes a session with an Again', async () => {

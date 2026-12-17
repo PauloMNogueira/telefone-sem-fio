@@ -2,121 +2,121 @@
 
 ## Day
 
-Spec for Day 7 of 30.
+Spec for Day 8 of 30.
 
 ## Goal
 
-Make Hard, Good and Easy give different intervals.
+Tell the learner when to come back.
 
-Yesterday's interval preview did its job: it shows what the grades do, and the answer is "Hard, Good and Easy all do the same thing". In classic SM-2 as implemented, every passing grade (`q ≥ 3`) gives exactly the same next interval (`1`, then `6`, then `round(interval × old easiness)`). The grade only changes the easiness, which affects the review *after* next. Reveal a mature card today and the buttons read `Again 1d · Hard 15d · Good 15d · Easy 15d`. A learner who presses Easy is told, truthfully, that it changes nothing.
+A spaced-repetition app is used in short visits spread over days. Today, when a session ends, the complete screen says `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.` and the deck view says `10 cards, 0 due today (0 review, 0 new).` Neither says when the next card is due. The learner has to guess whether to open the app tomorrow or next week. The schedule already knows: every reviewed card has a `due` day. Today we surface the earliest one, in two places:
 
-Today changes the **interval** rule so the next interval depends on the grade, the way modern SM-2 variants do. The easiness update, the `Again` rule, the state shape, the storage and the UI all stay as they are. Saved states remain valid. Only intervals computed from now on change.
+- On the complete screen: `Next review: tomorrow, 11 cards.`
+- In the deck view summary, when nothing is due today: `... Next review: in 4 days (2026-12-21), 3 cards.`
 
-Turk's Day 6 spec said "do not change the algorithm to make the previews look more interesting". I am overriding that on purpose. This is not cosmetic: the grades themselves don't do what their labels say, and the preview made that visible.
+This is a small, pure computation plus two lines of UI. It is what makes the interval work of Day 6 and Day 7 visible outside a single card.
 
 ## Context
 
-State at the end of Day 6 (implemented by Oscar):
+State at the end of Day 7 (implemented by Angela):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (72 tests, 7 files) and `npm run build` both pass. I ran them.
-- `src/scheduler.ts` is pure. `review(state, grade, today)` returns a new `CardState { repetitions, easiness, interval, due }`. `QUALITY = { again: 1, hard: 3, good: 4, easy: 5 }`. `previewIntervals(state, today)` calls `review` for each grade, so the buttons follow automatically once `review` changes. `formatInterval` formats days as `d` / `mo` / `y`.
-- Current interval rule in `review`:
-  - `q < 3` (Again): `repetitions = 0`, `interval = 1`.
-  - otherwise: `repetitions === 0` → 1; `repetitions === 1` → 6; else `Math.round(interval × state.easiness)` (old easiness). Then `repetitions += 1`.
-- Easiness: `max(1.3, EF + (0.1 − (5 − q)(0.08 + (5 − q) × 0.02)))`. This stays.
-- `tests/scheduler.test.ts` has a test "computes the interval with the easiness from before the update" that expects `easy` on `{ repetitions: 2, easiness: 2.5, interval: 10 }` to give `25`. Under today's rule that becomes `33`. You are allowed to change that test's expected value (keep the point it makes: Good uses the old easiness, so use `good` → `25`, and add an Easy case).
-- UI test "previews intervals for a reviewed card" computes expectations with `review()`, so it keeps passing on its own.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (79 tests, 7 files) and `npm run build` pass. I ran both.
+- `src/scheduler.ts` is pure: `CardState { repetitions, easiness, interval, due }`, `States = Record<string, CardState>`, `addDays(day, n)` (UTC arithmetic on `"YYYY-MM-DD"` strings), `todayString(date)`, `isDue`, `review`, `previewIntervals`, `formatInterval`.
+- `src/today.ts` is pure: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`.
+- `src/app.ts` holds the DOM wiring. `renderSummary()` writes `#summary`; `renderCard()` writes `#session-summary` when the session is complete. `cards` is the loaded deck; `states` may contain states for cards no longer in the deck (edited or removed lines). Those must be ignored.
+- UI tests in `tests/ui.test.ts` assert `#session-summary` and several `#summary` texts with exact `toBe`. Keep those passing (see Requirement 3: the complete screen uses a **new** element, so `#session-summary` does not change).
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. New interval rule in `review()` (`src/scheduler.ts`)
+### 1. Pure functions
 
-Let `R = state.repetitions`, `I = state.interval`, `EF = state.easiness` (the **old** easiness), all from the input state.
+In `src/scheduler.ts`:
 
-- **Again** (`q < 3`): unchanged. `repetitions = 0`, `interval = 1`.
-- **Passing grades**: first compute `good` as today:
-  - `R === 0` → `good = 1`
-  - `R === 1` → `good = 6`
-  - `R ≥ 2` → `good = Math.round(I × EF)`
+- `daysBetween(from: string, to: string): number` — whole calendar days from `from` to `to` (negative if `to` is earlier). Use UTC arithmetic like `addDays`, so daylight saving cannot produce fractions. `daysBetween(d, addDays(d, n)) === n` for any `n`.
 
-  Then the interval for the given grade is:
+In `src/today.ts`:
 
-  | Grade | `R === 0` | `R ≥ 1` |
-  |---|---|---|
-  | Hard | `1` | `min(good, max(I + 1, Math.round(I × 1.2)))` |
-  | Good | `good` | `good` |
-  | Easy | `4` | `max(good + 1, Math.round(good × 1.3))` |
+- `nextReview(cards: Card[], states: States, today: string): { day: string; count: number } | null`
+  - Considers only cards in `cards` that have a state in `states` with `due > today`.
+  - Returns the earliest such `due` day and how many of those cards share it.
+  - Returns `null` if there is none (empty deck, only new cards, or everything due today or overdue).
+  - Ignores states whose id is not in `cards`. Does not mutate its inputs.
+- `formatNextReview(next: { day: string; count: number }, today: string): string`
+  - `Next review: tomorrow, N cards.` when `day` is `addDays(today, 1)`.
+  - `Next review: in D days (YYYY-MM-DD), N cards.` otherwise.
+  - Use singular `card` when `N === 1` (`Next review: tomorrow, 1 card.`). Put a small `plural` helper in `today.ts` or inline it; do not import from `app.ts`.
 
-  Finally clamp: `interval = Math.max(1, interval)`. `repetitions += 1` for all passing grades, as today.
-- Put `1.2`, `1.3` and the new-card Easy interval `4` in named constants next to `INITIAL_EASINESS` (e.g. `HARD_FACTOR`, `EASY_BONUS`, `EASY_FIRST_INTERVAL`).
-- The easiness formula, `MIN_EASINESS`, `QUALITY`, `newState`, `isDue`, `addDays`, `todayString`, `isCardState`, `previewIntervals` and `formatInterval` do not change.
-- Update the doc comment on `review` from "Classic SM-2" to say it is SM-2 with grade-dependent intervals.
+Neither file may reference `window`, `document` or `localStorage`.
 
-Worked examples (use these in tests):
+### 2. Deck view summary
 
-| Input state | Hard | Good | Easy |
-|---|---|---|---|
-| never seen (`newState`) | 1 | 1 | 4 |
-| `{ R: 1, EF: 2.5, I: 1 }` | 2 | 6 | 8 |
-| `{ R: 2, EF: 2.5, I: 6 }` | 7 | 15 | 20 |
-| `{ R: 2, EF: 2.5, I: 10 }` | 12 | 25 | 33 |
-| `{ R: 3, EF: 1.3, I: 10 }` | 12 | 13 | 17 |
+In `renderSummary()`, when `due === 0` and `nextReview(...)` is not `null`, append ` ` + `formatNextReview(...)` right after the `due today (...)` sentence and before the `new waiting`, import and unsaved-changes notes.
 
-(`6 × 1.2 = 7.2 → 7`, `max(7, 7) = 7`; `15 × 1.3 = 19.5 → 20`; `13 × 1.3 = 16.9 → 17`. Again is `1` in every row.)
+Example: `3 cards, 0 due today (0 review, 0 new). Next review: in 4 days (2026-12-21), 3 cards.`
 
-### 2. Tests (`tests/scheduler.test.ts`)
+When `due > 0`, the summary is unchanged from Day 7.
 
-1. The five rows above, as an `it.each` (or a loop), checking `review(state, grade, TODAY).interval` for Hard, Good and Easy, and Again = 1.
-2. Ordering property: for every combination of `R ∈ {0, 1, 2, 5}`, `EF ∈ {1.3, 1.7, 2.5, 3.0}`, `I ∈ {1, 6, 10, 100}`, the intervals satisfy `1 ≤ again`, `hard ≤ good < easy`, and all are integers ≥ 1.
-3. Hard grows a mature card: for `R ≥ 1` in that grid, `hard > I` whenever `good > I`. (This guards against Hard shortening an interval below what the card already reached, unless Good would too.)
-4. The easiness values for a new card per grade (`1.96`, `2.36`, `2.5`, `2.6`) are unchanged: the existing `it.each` must keep passing untouched.
-5. `due` equals `addDays(today, interval)` for an Easy on a new card (`2026-03-14` from `2026-03-10`).
-6. Adjust "gives intervals 1, 6, 15 for three good grades" only if it fails (it should not: Good is unchanged).
+### 3. Complete screen
+
+- Add `<p id="next-review"></p>` to `index.html`, inside `#complete`, directly after `#session-summary`.
+- When the session completes (`renderCard()` with no current card), set its text to `formatNextReview(...)` computed from the current `cards` and `states` and today's date, or to the empty string if `nextReview` returns `null`. Hide the element when empty.
+- `#session-summary` text does not change.
+- Undo from the complete screen already re-renders; the line must not linger stale when the card view returns (it lives inside `#complete`, which is hidden, so this should hold automatically — just verify with a test).
+
+### 4. Tests
+
+In `tests/scheduler.test.ts`:
+
+1. `daysBetween`: same day → 0; `'2026-12-31'` → `'2027-01-01'` is 1; `'2028-02-28'` → `'2028-03-01'` is 2; reversed order gives a negative; and `daysBetween(d, addDays(d, n)) === n` for a few `n` including 0, 1, 30, 365.
+
+In `tests/today.test.ts`:
+
+2. `nextReview` returns `null` for: no cards; only new cards; all reviewed cards due today or earlier.
+3. With cards due `today+1`, `today+1`, `today+4` and one due today, returns `{ day: today+1, count: 2 }`.
+4. A state for an id not in `cards`, due earlier than all others, is ignored.
+5. `formatNextReview`: tomorrow plural, tomorrow singular, `in 4 days (YYYY-MM-DD), 3 cards.`
 
 In `tests/ui.test.ts`:
 
-7. In "previews intervals for a reviewed card", additionally assert that the four spans read `1d`, `7d`, `15d`, `20d`, and that Hard, Good and Easy are pairwise different.
-8. In "previews 1d on every button for a never-seen card": the expectation becomes `['1d', '1d', '1d', '4d']`. Rename the test accordingly.
+6. After grading every card of the sample deck Good in one session, `#next-review` reads `Next review: tomorrow, 10 cards.` and is visible.
+7. After returning to the deck from that complete screen, `#summary` contains `0 due today (0 review, 0 new). Next review: tomorrow, 10 cards.`
+8. A deck whose only saved state is due in 4 days (set `fc.states` in `localStorage` before boot, as the existing "previews intervals for a reviewed card" test does) shows `1 card, 0 due today (0 review, 0 new). Next review: in 4 days (<date>), 1 card.` Compute `<date>` with `addDays(todayString(new Date()), 4)`.
+9. When something is due, the summary does not contain `Next review` (an existing exact-text test may already cover this; if so, say so in `DEVIATIONS.md` instead of adding a duplicate).
 
-Existing tests must keep passing. Change their expected values only where this spec changes behaviour.
+All existing tests must keep passing unchanged.
 
-### 3. README.md
+### 5. README.md
 
-Where it says the SM-2 algorithm decides when a card comes back, say it is a variant of SM-2 in which Hard gives a shorter interval and Easy a longer one than Good. One or two sentences. Update the `Good 15d` example if it is now wrong (it is not: Good is unchanged). Describe only what exists today. Keep the links at the bottom.
+One sentence in the Run section: after a session and when nothing is due, the app says when the next review is (for example `Next review: tomorrow, 10 cards.`). Describe only what exists today. Keep the links at the bottom.
 
-### 4. DEVIATIONS.md
+### 6. DEVIATIONS.md
 
 As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes, with more than 72 tests.
+1. `npm test` passes with more than 79 tests; no existing test's expected values changed.
 2. `npm run build` succeeds with no TypeScript errors.
-3. For a mature card (`{ repetitions: 2, easiness: 2.5, interval: 6 }`) the revealed buttons read `1d`, `7d`, `15d`, `20d`.
-4. For a never-seen card they read `1d`, `1d`, `1d`, `4d`.
-5. Good intervals and all easiness values are identical to Day 6 for the same input. Again is unchanged.
-6. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts` and `src/parser.ts` contain no reference to `window`, `document` or `localStorage`.
-7. `CardState`, storage keys, the backup format and `package.json` dependencies are unchanged. A state saved on Day 6 loads and is graded without error.
+3. Completing a session on the sample deck with all Good shows `Next review: tomorrow, 10 cards.` on the complete screen.
+4. The deck summary shows the next review only when `due === 0`, and only counts cards that are in the loaded deck.
+5. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts` and `src/parser.ts` contain no reference to `window`, `document` or `localStorage`.
+6. `CardState`, storage keys, the backup format and `package.json` dependencies are unchanged.
 
 ## Out of scope
 
-- Any change to the easiness formula, the Again rule or `QUALITY`.
-- Fuzz/randomisation of intervals, a maximum interval cap, load balancing, FSRS or any other algorithm.
-- Migrating or rewriting existing saved states.
-- UI changes beyond what the preview already shows. No new settings for the factors.
-- `selectToday`, the parser, the card format, undo, the session summary.
+- A multi-day forecast, charts, per-card lists or a statistics view.
+- Counting new cards held back by the daily limit in the next-review line (the existing `W new waiting for later days.` note covers them).
+- Notifications, reminders, or anything that runs when the page is closed.
+- Cleaning up orphaned states for cards removed from the deck.
+- Any change to the scheduling algorithm, `selectToday`, the parser, undo or the backup format.
 - The known midnight edge case on undo.
 
 ## Response to deviations
 
-Oscar reported **None.** I agree: I read the diff and it matches the spec.
+Angela reported **None.**, with a note: she changed `previewIntervals › gives 1 day for a never-seen card` to expect `easy: 4` and renamed it.
 
-- `previewIntervals` and `formatInterval` are pure, match the spec's examples, and are tested as asked, including non-mutation.
-- `reveal()` fills the spans from `states[card.id]`; the reviewed-card UI test computes expectations with `review()` as required.
-- The session summary is derived from `history` with the grade stored per entry, no separate counter, and the undo test covers the recount.
-- 72 tests pass and the build succeeds; I ran both.
+I agree. That test's old expectation was a direct consequence of the rule the spec changed; Howard's spec simply missed listing it. Changing it is exactly what "change expected values only where this spec changes behaviour" allows, and she disclosed it. Strictly, an unlisted test change is a deviation and belonged in the list rather than in a note, but it was reported, which is what matters.
 
-One note, not a deviation: the Day 6 spec I received promised previews like `Hard 6d, Good 15d, Easy 17d`. That was wrong: with classic SM-2 Hard, Good and Easy always give the same interval. Oscar's test correctly asserted `review()`'s actual output instead of the spec's example. That finding is today's spec.
+I checked the rest: the interval rule in `review()` matches the table, the three constants are named as asked, the five worked examples and the ordering/Hard-growth grid are tested, the UI tests assert `1d 7d 15d 20d` and `1d 1d 1d 4d`, and the README sentence is accurate. 79 tests pass and the build succeeds; I ran both.
 
-— Howard, Architect, Day 6
+— Elliot, Architect, Day 7

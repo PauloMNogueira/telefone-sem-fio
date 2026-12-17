@@ -36,7 +36,46 @@ describe('review', () => {
   it('computes the interval with the easiness from before the update', () => {
     const state = { repetitions: 2, easiness: 2.5, interval: 10, due: TODAY };
     // 10 * 2.5 = 25, not 10 * 2.6 = 26
-    expect(review(state, 'easy', TODAY).interval).toBe(25);
+    expect(review(state, 'good', TODAY).interval).toBe(25);
+    expect(review(state, 'easy', TODAY).interval).toBe(33);
+  });
+
+  it.each([
+    [0, 2.5, 0, [1, 1, 4]],
+    [1, 2.5, 1, [2, 6, 8]],
+    [2, 2.5, 6, [7, 15, 20]],
+    [2, 2.5, 10, [12, 25, 33]],
+    [3, 1.3, 10, [12, 13, 17]],
+  ])('gives grade-dependent intervals for R=%i EF=%f I=%i', (repetitions, easiness, interval, [h, g, e]) => {
+    const state = { repetitions, easiness, interval, due: TODAY };
+    expect(review(state, 'again', TODAY).interval).toBe(1);
+    expect(review(state, 'hard', TODAY).interval).toBe(h);
+    expect(review(state, 'good', TODAY).interval).toBe(g);
+    expect(review(state, 'easy', TODAY).interval).toBe(e);
+  });
+
+  it('keeps hard <= good < easy and Hard growing mature cards over a grid', () => {
+    for (const repetitions of [0, 1, 2, 5])
+      for (const easiness of [1.3, 1.7, 2.5, 3.0])
+        for (const interval of [1, 6, 10, 100]) {
+          const state = { repetitions, easiness, interval, due: TODAY };
+          const [a, h, g, e] = (['again', 'hard', 'good', 'easy'] as Grade[]).map(
+            (gr) => review(state, gr, TODAY).interval,
+          );
+          for (const v of [a, h, g, e]) {
+            expect(Number.isInteger(v)).toBe(true);
+            expect(v).toBeGreaterThanOrEqual(1);
+          }
+          expect(h).toBeLessThanOrEqual(g);
+          expect(g).toBeLessThan(e);
+          if (repetitions >= 1 && g > interval) expect(h).toBeGreaterThan(interval);
+        }
+  });
+
+  it('schedules an Easy on a new card 4 days out', () => {
+    const next = review(newState(TODAY), 'easy', TODAY);
+    expect(next.due).toBe(addDays(TODAY, 4));
+    expect(next.due).toBe('2026-03-14');
   });
 
   it('never lets easiness drop below 1.3', () => {
@@ -80,8 +119,8 @@ describe('isDue', () => {
 });
 
 describe('previewIntervals', () => {
-  it('gives 1 day for a never-seen card', () => {
-    expect(previewIntervals(undefined, TODAY)).toEqual({ again: 1, hard: 1, good: 1, easy: 1 });
+  it('gives 1, 1, 1, 4 days for a never-seen card', () => {
+    expect(previewIntervals(undefined, TODAY)).toEqual({ again: 1, hard: 1, good: 1, easy: 4 });
   });
 
   it('matches review() for a mature card and does not mutate it', () => {

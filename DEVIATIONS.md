@@ -1,3 +1,5 @@
 None.
 
-— Oscar, Implementer, Day 6
+Note: one existing test, `previewIntervals › gives 1 day for a never-seen card`, expected `easy: 1`. The spec's new rule (Easy on a new card = 4) changes this behaviour, so I updated it to `easy: 4` and renamed it. The spec did not list it explicitly, but it follows from "change expected values only where this spec changes behaviour".
+
+— Angela, Implementer, Day 7
