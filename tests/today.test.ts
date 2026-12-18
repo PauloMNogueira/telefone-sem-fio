@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { selectToday } from '../src/today';
+import { formatNextReview, nextReview, selectToday } from '../src/today';
 import type { Card } from '../src/parser';
-import type { States } from '../src/scheduler';
+import { addDays, type States } from '../src/scheduler';
 
 const card = (id: string): Card => ({ id, front: id, back: id }) as Card;
 const cards = ['a', 'b', 'c', 'd', 'e'].map(card);
@@ -39,5 +39,32 @@ describe('selectToday', () => {
     expect(selectToday(cards, {}, today, 2.7, 0).fresh).toHaveLength(2);
     expect(selectToday(cards, {}, today, Infinity, 0).fresh).toEqual([]);
     expect(selectToday(cards, {}, today, 3, NaN).fresh).toHaveLength(3);
+  });
+});
+
+describe('nextReview', () => {
+  const at = (n: number) => ({ ...due, due: addDays(today, n) });
+  it('returns null when nothing is scheduled ahead', () => {
+    expect(nextReview([], {}, today)).toBeNull();
+    expect(nextReview(cards, {}, today)).toBeNull();
+    expect(nextReview(cards, { a: at(0), b: at(-3) }, today)).toBeNull();
+  });
+  it('returns the earliest future day and its count', () => {
+    const states: States = { a: at(1), b: at(1), c: at(4), d: at(0) };
+    expect(nextReview(cards, states, today)).toEqual({ day: addDays(today, 1), count: 2 });
+  });
+  it('ignores states for cards not in the deck', () => {
+    const states: States = { gone: at(1), a: at(4) };
+    expect(nextReview(cards, states, today)).toEqual({ day: addDays(today, 4), count: 1 });
+  });
+});
+
+describe('formatNextReview', () => {
+  it('formats tomorrow and later days', () => {
+    expect(formatNextReview({ day: addDays(today, 1), count: 2 }, today)).toBe('Next review: tomorrow, 2 cards.');
+    expect(formatNextReview({ day: addDays(today, 1), count: 1 }, today)).toBe('Next review: tomorrow, 1 card.');
+    expect(formatNextReview({ day: addDays(today, 4), count: 3 }, today)).toBe(
+      `Next review: in 4 days (${addDays(today, 4)}), 3 cards.`,
+    );
   });
 });

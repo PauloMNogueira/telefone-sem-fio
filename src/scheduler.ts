@@ -38,6 +38,15 @@ export function addDays(day: string, n: number): string {
   return formatDay(result.getUTCFullYear(), result.getUTCMonth() + 1, result.getUTCDate());
 }
 
+/** Whole calendar days from `from` to `to` (negative if `to` is earlier). */
+export function daysBetween(from: string, to: string): number {
+  const utc = (day: string): number => {
+    const [year, month, date] = day.split('-').map(Number);
+    return Date.UTC(year, month - 1, date);
+  };
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
 export function newState(today: string): CardState {
   return { repetitions: 0, easiness: INITIAL_EASINESS, interval: 0, due: today };
 }

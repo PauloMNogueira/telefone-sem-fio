@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatInterval, review, todayString } from '../src/scheduler';
+import { addDays, formatInterval, review, todayString } from '../src/scheduler';
 import html from '../index.html?raw';
 
 const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
@@ -341,5 +341,62 @@ describe('ui', () => {
     key(' ');
     key('4');
     expect($('session-summary').textContent).toBe('2 grades: 0 Again, 0 Hard, 1 Good, 1 Easy.');
+  });
+
+  describe('next review', () => {
+    it('shows tomorrow on the complete screen and in the deck summary', async () => {
+      await boot();
+      click('load');
+      click('start');
+      for (let i = 0; i < 10; i++) {
+        key(' ');
+        key('3');
+      }
+      expect($('next-review').textContent).toBe('Next review: tomorrow, 10 cards.');
+      expect($('next-review').hidden).toBe(false);
+      click('done');
+      expect($('summary').textContent).toContain('0 due today (0 review, 0 new). Next review: tomorrow, 10 cards.');
+    });
+
+    it('does not leave the line stale after undo', async () => {
+      await boot();
+      ($('deck-text') as HTMLTextAreaElement).value = 'a :: 1';
+      click('load');
+      click('start');
+      key(' ');
+      key('3');
+      expect($('next-review').textContent).toBe('Next review: tomorrow, 1 card.');
+      key('u');
+      expect($('complete').hidden).toBe(true);
+      key(' ');
+      key('1');
+      key(' ');
+      key('3');
+      expect($('complete').hidden).toBe(false);
+      expect($('next-review').textContent).toBe('Next review: tomorrow, 1 card.');
+    });
+
+    it('shows a later day for a card saved as due in 4 days', async () => {
+      const today = todayString(new Date());
+      const day = addDays(today, 4);
+      localStorage.setItem('fc.deckText', 'A :: B');
+      const { parseDeck } = await import('../src/parser');
+      const id = parseDeck('A :: B').cards[0].id;
+      localStorage.setItem(
+        'fc.states',
+        JSON.stringify({ [id]: { repetitions: 2, easiness: 2.5, interval: 6, due: day } }),
+      );
+      await boot();
+      click('load');
+      expect($('summary').textContent).toBe(
+        `1 card, 0 due today (0 review, 0 new). Next review: in 4 days (${day}), 1 card.`,
+      );
+    });
+
+    it('omits the line when something is due', async () => {
+      await boot();
+      click('load');
+      expect($('summary').textContent).not.toContain('Next review');
+    });
   });
 });
