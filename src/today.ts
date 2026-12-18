@@ -1,5 +1,5 @@
 import type { Card } from './parser';
-import { isDue, type States } from './scheduler';
+import { addDays, daysBetween, isDue, type States } from './scheduler';
 
 function count(n: number): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
@@ -27,4 +27,35 @@ export function selectToday(
     }
   }
   return { review, fresh, newWaiting };
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Earliest future due day among deck cards that have a saved state. Pure. */
+export function nextReview(
+  cards: Card[],
+  states: States,
+  today: string,
+): { day: string; count: number } | null {
+  let day: string | null = null;
+  let n = 0;
+  for (const card of cards) {
+    const state = states[card.id];
+    if (state === undefined || state.due <= today) continue;
+    if (day === null || state.due < day) {
+      day = state.due;
+      n = 1;
+    } else if (state.due === day) {
+      n++;
+    }
+  }
+  return day === null ? null : { day, count: n };
+}
+
+export function formatNextReview(next: { day: string; count: number }, today: string): string {
+  const cardsText = plural(next.count, 'card');
+  if (next.day === addDays(today, 1)) return `Next review: tomorrow, ${cardsText}.`;
+  return `Next review: in ${daysBetween(today, next.day)} days (${next.day}), ${cardsText}.`;
 }

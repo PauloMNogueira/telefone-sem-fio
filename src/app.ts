@@ -10,7 +10,7 @@ import {
   saveNewSeen,
   saveStates,
 } from './storage';
-import { selectToday } from './today';
+import { formatNextReview, nextReview, selectToday } from './today';
 import { createBackup, parseBackup } from './backup';
 import {
   createSession,
@@ -61,6 +61,7 @@ export function init(): () => void {
   const gradeButtons = element('grades');
   const completePanel = element('complete');
   const sessionSummary = element('session-summary');
+  const nextReviewText = element('next-review');
   const doneButton = element<HTMLButtonElement>('done');
   const undoButton = element<HTMLButtonElement>('undo');
 
@@ -83,10 +84,12 @@ export function init(): () => void {
     const { review, fresh, newWaiting } = selection();
     const due = review.length + fresh.length;
     const dirty = loadedText !== null && deckText.value !== loadedText;
+    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
     const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
     summary.textContent =
       `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
-      `${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
     startButton.disabled = due === 0 || dirty;
   }
 
@@ -140,6 +143,9 @@ export function init(): () => void {
       sessionSummary.textContent =
         `${plural(history.length, 'grade')}: ${counts.again} Again, ${counts.hard} Hard, ` +
         `${counts.good} Good, ${counts.easy} Easy.`;
+      const next = nextReview(cards, states, todayString(new Date()));
+      nextReviewText.textContent = next ? formatNextReview(next, todayString(new Date())) : '';
+      nextReviewText.hidden = next === null;
       doneButton.focus();
       return;
     }

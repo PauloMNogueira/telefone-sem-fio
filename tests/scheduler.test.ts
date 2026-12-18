@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, formatInterval, isDue, newState, previewIntervals, review, todayString, type Grade } from '../src/scheduler';
+import { addDays, daysBetween, formatInterval, isDue, newState, previewIntervals, review, todayString, type Grade } from '../src/scheduler';
 
 const TODAY = '2026-03-10';
 
@@ -139,5 +139,15 @@ describe('formatInterval', () => {
       [1, '1d'], [29, '29d'], [30, '1mo'], [45, '2mo'], [364, '12mo'], [365, '1y'], [548, '1.5y'], [3650, '10y'],
     ];
     for (const [days, text] of cases) expect(formatInterval(days)).toBe(text);
+  });
+});
+
+describe('daysBetween', () => {
+  it('counts calendar days', () => {
+    expect(daysBetween('2026-03-10', '2026-03-10')).toBe(0);
+    expect(daysBetween('2026-12-31', '2027-01-01')).toBe(1);
+    expect(daysBetween('2028-02-28', '2028-03-01')).toBe(2);
+    expect(daysBetween('2027-01-01', '2026-12-31')).toBe(-1);
+    for (const n of [0, 1, 30, 365]) expect(daysBetween('2026-03-10', addDays('2026-03-10', n))).toBe(n);
   });
 });
