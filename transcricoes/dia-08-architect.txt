@@ -1,0 +1,597 @@
+=== session start · model claude-opus-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "cd /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08; ls -la; cat SPEC.md DEVIATIONS.md; cat README.md; tail -50 PROPOSALS.md"}
+
+[tool_result] total 216
+drwxr-xr-x@ 17 paulonogueira  wheel    544 Dec 18 08:30 .
+drwxr-xr-x@  4 paulonogueira  wheel    128 Dec 18 08:30 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 Dec 18 08:30 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 Dec 17 09:02 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel    655 Dec 18 08:30 DEVIATIONS.md
+-rw-r--r--@  1 paulonogueira  wheel    147 Dec 17 09:02 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   3206 Dec 18 08:30 README.md
+-rw-r--r--@  1 paulonogueira  wheel   8252 Dec 17 09:02 SPEC.md
+drwxr-xr-x@  4 paulonogueira  wheel    128 Dec 18 08:30 dist
+-rw-r--r--@  1 paulonogueira  wheel   2581 Dec 18 08:30 index.html
+drwxr-xr-x@ 68 paulonogueira  wheel   2176 Dec 18 08:30 node_modules
+-rw-r--r--@  1 paulonogueira  wheel  61500 Dec 18 08:30 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 Dec 17 09:02 package.json
+drwxr-xr-x@ 12 paulonogueira  wheel    384 Dec 17 09:02 src
+drwxr-xr-x@  9 paulonogueira  wheel    288 Dec 17 09:02 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 Dec 17 09:02 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 Dec 17 09:02 vite.config.ts
+# SPEC.md
+
+## Day
+
+Spec for Day 8 of 30.
+
+## Goal
+
+Tell the learner when to come back.
+
+A spaced-repetition app is used in short visits spread over days. Today, when a session ends, the complete screen says `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.` and the deck view says `10 cards, 0 due today (0 review, 0 new).` Neither says when the next card is due. The learner has to guess whether to open the app tomorrow or next week. The schedule already knows: every reviewed card has a `due` day. Today we surface the earliest one, in two places:
+
+- On the complete screen: `Next review: tomorrow, 11 cards.`
+- In the deck view summary, when nothing is due today: `... Next review: in 4 days (2026-12-21), 3 cards.`
+
+This is a small, pure computation plus two lines of UI. It is what makes the interval work of Day 6 and Day 7 visible outside a single card.
+
+## Context
+
+State at the end of Day 7 (implemented by Angela):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (79 tests, 7 files) and `npm run build` pass. I ran both.
+- `src/scheduler.ts` is pure: `CardState { repetitions, easiness, interval, due }`, `States = Record<string, CardState>`, `addDays(day, n)` (UTC arithmetic on `"YYYY-MM-DD"` strings), `todayString(date)`, `isDue`, `review`, `previewIntervals`, `formatInterval`.
+- `src/today.ts` is pure: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`.
+- `src/app.ts` holds the DOM wiring. `renderSummary()` writes `#summary`; `renderCard()` writes `#session-summary` when the session is complete. `cards` is the loaded deck; `states` may contain states for cards no longer in the deck (edited or removed lines). Those must be ignored.
+- UI tests in `tests/ui.test.ts` assert `#session-summary` and several `#summary` texts with exact `toBe`. Keep those passing (see Requirement 3: the complete screen uses a **new** element, so `#session-summary` does not change).
+- The sandbox cannot open a local port. Rely on the jsdom tests.
+
+## Requirements
+
+### 1. Pure functions
+
+In `src/scheduler.ts`:
+
+- `daysBetween(from: string, to: string): number` — whole calendar days from `from` to `to` (negative if `to` is earlier). Use UTC arithmetic like `addDays`, so daylight saving cannot produce fractions. `daysBetween(d, addDays(d, n)) === n` for any `n`.
+
+In `src/today.ts`:
+
+- `nextReview(cards: Card[], states: States, today: string): { day: string; count: number } | null`
+  - Considers only cards in `cards` that have a state in `states` with `due > today`.
+  - Returns the earliest such `due` day and how many of those cards share it.
+  - Returns `null` if there is none (empty deck, only new cards, or everything due today or overdue).
+  - Ignores states whose id is not in `cards`. Does not mutate its inputs.
+- `formatNextReview(next: { day: string; count: number }, tod
+… [9370 chars truncated]
+
+[tool_use Bash] {"command": "cd /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08; npm test 2>&1 | tail -15; npm run build 2>&1 | tail -6; wc -l src/*.ts tests/*.ts; cat src/today.ts; grep -n \"daysBetween\" -A8 src/scheduler.ts; grep -n \"nextReview\\|next-review\\|NextReview\" src/app.ts index.html; grep -rn \"window\\|document\\|localStorage\" src/scheduler.ts src/session.ts src/today.ts src/backup.ts src/parser.ts"}
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08
+
+
+ Test Files  7 passed (7)
+      Tests  88 passed (88)
+   Start at  08:30:56
+   Duration  574ms (environment 58%, tests 29%, import 6%, transform 4%, worker 2%)
+
+computing gzip size...
+dist/index.html                  2.68 kB │ gzip: 0.87 kB
+dist/assets/index-DdPVtmQo.css   0.92 kB │ gzip: 0.48 kB
+dist/assets/index-DDROE-iy.js   10.07 kB │ gzip: 4.38 kB
+
+✓ built in 27ms
+     295 src/app.ts
+      38 src/backup.ts
+       3 src/main.ts
+      62 src/parser.ts
+      12 src/sample.ts
+     122 src/scheduler.ts
+      56 src/session.ts
+      88 src/storage.ts
+      61 src/today.ts
+      36 tests/backup.test.ts
+      82 tests/parser.test.ts
+     153 tests/scheduler.test.ts
+      57 tests/session.test.ts
+      45 tests/storage.test.ts
+      70 tests/today.test.ts
+     402 tests/ui.test.ts
+    1582 total
+import type { Card } from './parser';
+import { addDays, daysBetween, isDue, type States } from './scheduler';
+
+function count(n: number): number {
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** Splits the deck into review cards (due) and new cards allowed today. Pure. */
+export function selectToday(
+  cards: Card[],
+  states: States,
+  today: string,
+  newPerDay: number,
+  newSeenToday: number,
+): { review: Card[]; fresh: Card[]; newWaiting: number } {
+  const allowed = Math.max(0, count(newPerDay) - count(newSeenToday));
+  const review: Card[] = [];
+  const fresh: Card[] = [];
+  let newWaiting = 0;
+  for (const card of cards) {
+    const state = states[card.id];
+    if (state === undefined) {
+      if (fresh.length < allowed) fresh.push(card);
+      else newWaiting++;
+    } else if (isDue(state, today)) {
+      review.push(card);
+    }
+  }
+  return { review, fresh, newWaiting };
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Earliest future due day among deck cards that have a saved state. Pure. */
+export function nextReview(
+  cards: Card[],
+  states: States,
+  today: string,
+): { day: string; count: number } | null {
+  let day: string | null = null;
+  let n = 0;
+  for (const card of cards) {
+    const state = states[card.id];
+    if (state === undefined || state.due <= today) continue;
+    if (day === null || state.due < day) {
+      day = state.due;
+      n = 1;
+    } else if (state.due === day) {
+      n++;
+    }
+  }
+  return day === null ? null : { day, count: n };
+}
+
+export function formatNextReview(next: { day: string; count: number }, today: string): string {
+  const cardsText = plural(next.count, 'card');
+  if (next.day === addDays(today, 1)) return `Next review: tomorrow, ${cardsText}.`;
+  return `Next review: in ${daysBetween(today, next.day)} days (${next.day}), ${cardsText}.`;
+}
+42:export function daysBetween(from: string, to: string): number {
+43-  const utc = (day: string): number => {
+44-    const [year, month, date] = day.split('-').map(Number);
+45-    return Date.UTC(year, month - 1, date);
+46-  };
+47-  return Math.round((utc(to) - utc(from)) / 86_400_000);
+48-}
+49-
+50-export function newState(today: string): CardState {
+src/app.ts:13:import { formatNextReview, nextReview, selectToday } from './today';
+src/app.ts:64:  const nextReviewText = element('next-review');
+src/app.ts:87:    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+src/app.ts:88:    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+src/app.ts:146:      const next = nextReview(cards, states, todayString(new Date()));
+src/app.ts:147:      nextReviewText.textContent = next ? formatNextReview(next, todayString(new Date())) : '';
+src/app.ts:148:      nextReviewText.hidden = next === null;
+index.html:56:          <p id="next-review" hidden></p>
+
+[thinking] 
+
+[tool_use Bash] {"command": "cd /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08; cat src/app.ts index.html src/storage.ts src/sample.ts; ls .claude; cat .gitignore"}
+
+[tool_result] import { parseDeck, type Card, type ParseError } from './parser';
+import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+import {
+  loadDeckText,
+  loadNewPerDay,
+  loadNewSeen,
+  loadStates,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+} from './storage';
+import { formatNextReview, nextReview, selectToday } from './today';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  hide,
+  isRevealed,
+  remaining,
+  reveal as revealSession,
+  type Session,
+} from './session';
+import { SAMPLE_DECK } from './sample';
+import './style.css';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`Missing element #${id}`);
+  return found as T;
+}
+
+/** In keyboard order: keys 1 to 4. */
+const GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Wires the page to the DOM. Returns a function that removes the document-level listener. */
+export function init(): () => void {
+  const deckView = element('deck-view');
+  const deckText = element<HTMLTextAreaElement>('deck-text');
+  const loadButton = element<HTMLButtonElement>('load');
+  const startButton = element<HTMLButtonElement>('start');
+  const exportButton = element<HTMLButtonElement>('export');
+  const importButton = element<HTMLButtonElement>('import');
+  const importFile = element<HTMLInputElement>('import-file');
+  const newPerDayInput = element<HTMLInputElement>('new-per-day');
+  const summary = element('summary');
+  const errorList = element('errors');
+
+  const reviewView = element('review-view');
+  const backLink = element<HTMLAnchorElement>('back');
+  const cardPanel = element('card');
+  const remainingText = element('remaining');
+  const front = element('front');
+  const answer = element('answer');
+  const showButton = element<HTMLButtonElement>('show');
+  const gradeButtons = element('grades');
+  const completePanel = element('complete');
+  const sessionSummary = element('session-summary');
+  const nextReviewText = element('next-review');
+  const doneButton = element<HTMLButtonElement>('done');
+  const undoButton = element<HTMLButtonElement>('undo');
+
+  let states: States = loadStates();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+  let loadedText: string | null = null;
+  const history: { session: Session; states: States; newSeen: number; grade: Grade }[] = [];
+
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+  }
+
+  function renderErrors(errors: ParseError[]): void {
+    errorList.replaceChildren(
+      ...errors.map(({ line, message }) => {
+        const item = document.createElement('li');
+        item.textContent = `Line ${line}: ${message}`;
+        return item;
+      }),
+    );
+  }
+
+  function loadDeck(text: string): void {
+    const result = parseDeck(text);
+    cards = r
+… [11936 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "cd /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08; cat src/parser.ts src/backup.ts src/style.css; sed -n 1,60p tests/ui.test.ts"}
+
+[tool_result] export interface Card {
+  id: string;
+  front: string;
+  back: string;
+  /** 1-based line number in the deck text. */
+  line: number;
+}
+
+export interface ParseError {
+  line: number;
+  message: string;
+}
+
+const SEPARATOR = '::';
+
+/** 32-bit FNV-1a over UTF-16 code units, as 8 hex digits. */
+function hash(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+export function parseDeck(text: string): { cards: Card[]; errors: ParseError[] } {
+  const cards: Card[] = [];
+  const errors: ParseError[] = [];
+  const lineById = new Map<string, number>();
+
+  text.split(/\r\n|\r|\n/).forEach((raw, index) => {
+    const line = index + 1;
+    const content = raw.trim();
+    if (content === '' || content.startsWith('#')) return;
+
+    const at = content.indexOf(SEPARATOR);
+    if (at === -1) {
+      errors.push({ line, message: 'Missing "::" separator' });
+      return;
+    }
+
+    const front = content.slice(0, at).trim();
+    const back = content.slice(at + SEPARATOR.length).trim();
+    if (front === '' || back === '') {
+      const side = front === '' ? 'front' : 'back';
+      errors.push({ line, message: `Empty ${side} side` });
+      return;
+    }
+
+    const id = hash(`${front}\u0000${back}`);
+    const firstLine = lineById.get(id);
+    if (firstLine !== undefined) {
+      errors.push({ line, message: `Duplicate of the card on line ${firstLine}` });
+      return;
+    }
+
+    lineById.set(id, line);
+    cards.push({ id, front, back, line });
+  });
+
+  return { cards, errors };
+}
+import { isCardState, type States } from './scheduler';
+
+const FORMAT = 'telefone-sem-fio-backup';
+
+export type BackupResult =
+  | { ok: true; deckText: string; states: States; skipped: number }
+  | { ok: false; error: string };
+
+export function createBackup(deckText: string, states: States, today: string): string {
+  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }, null, 2);
+}
+
+export function parseBackup(json: string): BackupResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return { ok: false, error: 'This file is not valid JSON.' };
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return { ok: false, error: 'This file is not a backup (expected a JSON object).' };
+  }
+  const obj = data as Record<string, unknown>;
+  if (obj.format !== FORMAT) return { ok: false, error: 'This file is not a Telefone sem fio backup.' };
+  if (obj.version !== 1) return { ok: false, error: 'Unsupported backup version.' };
+  if (typeof obj.deckText !== 'string') return { ok: false, error: 'The backup has no deck text.' };
+
+  const states: States = {};
+  let skipped = 0;
+  const raw = obj.states;
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    for (const [id, value] of Object.entries(raw)) {
+      if (id !== '__proto__' && isCardState(value)) states[id] = value;
+      else skipped++;
+    }
+  }
+  return { ok: true, deckText: obj.deckText, states, skipped };
+}
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  font-size: 112.5%;
+  line-height: 1.5;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Class rules below set `display`, which would otherwise override `hidden`. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  padding: 1rem;
+}
+
+main {
+  max-width: 36rem;
+  margin: 0 auto;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  font: inherit;
+  resize: vertical;
+}
+
+button {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+kbd {
+  font-size: 0.75em;
+  opacity: 0.65;
+}
+
+.interval {
+  font-size: 0.75em;
+  opacity: 0.65;
+  margin-left: 0.4em;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.side
+… [2052 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "cd /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08; cat src/session.ts; grep -n \"it(\" tests/ui.test.ts | wc -l"}
+
+[tool_result] import type { Card } from './parser';
+import { newState, review, type Grade, type States } from './scheduler';
+
+export interface Session {
+  queue: Card[];
+  /** Ids of cards already put back once in this session after an "Again". */
+  requeued: Set<string>;
+  revealed: boolean;
+}
+
+export function createSession(cards: Card[]): Session {
+  return { queue: [...cards], requeued: new Set(), revealed: false };
+}
+
+export function current(session: Session): Card | undefined {
+  return session.queue[0];
+}
+
+export function remaining(session: Session): number {
+  return session.queue.length;
+}
+
+export function isRevealed(session: Session): boolean {
+  return session.revealed;
+}
+
+/** Returns a new session; the input is not modified. */
+export function reveal(session: Session): Session {
+  if (!current(session) || session.revealed) return session;
+  return { ...session, revealed: true };
+}
+
+/** Does nothing (returns the same objects) unless a card is current and revealed. */
+export function gradeCurrent(
+  session: Session,
+  grade: Grade,
+  states: States,
+  today: string,
+): { session: Session; states: States } {
+  const card = current(session);
+  if (!card || !session.revealed) return { session, states };
+
+  const nextStates = { ...states, [card.id]: review(states[card.id] ?? newState(today), grade, today) };
+  const queue = session.queue.slice(1);
+  const requeued = new Set(session.requeued);
+  if (grade === 'again' && !requeued.has(card.id)) {
+    requeued.add(card.id);
+    queue.push(card);
+  }
+  return { session: { queue, requeued, revealed: false }, states: nextStates };
+}
+
+/** Returns a copy that is not revealed (the same object if it already is not). */
+export function hide(session: Session): Session {
+  return session.revealed ? { ...session, revealed: false } : session;
+}
+      32
+
+[thinking] 
+
+[assistant] Implementation checks out (88 tests pass, build OK, the implementation matches the spec). Now I'm writing the Day 9 spec: editing the current card during review without losing its schedule.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08/SPEC.md", "content": "# SPEC.md\n\n## Day\n\nSpec for Day 9 of 30.\n\n## Goal\n\nFix a card without losing its schedule.\n\nToday a card is identified by a hash of its text. The README says it plainly: \"editing a card makes it a new card.\" So the moment a learner most wants to fix a card, when they see a typo or a wrong answer during review, is the moment fixing it costs the most: they must leave the session, find the line in the textarea, edit it, press Load, and the card starts again from zero. Its old schedule stays behind as an orphan.\n\nToday we add an **Edit** button to the review card. It edits the current card in place: the deck line is rewritten, the card's schedule moves to its new id, and the session continues with the corrected card. This is a narrow change to one card, and the user starts it on purpose. No guessing at which lines \"used to be\" which cards.\n\n## Context\n\nState at the end of Day 8 (implemented by Kevin):\n\n- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (88 tests, 7 files) and `npm run build` pass. I ran both.\n- `src/parser.ts`: `Card { id, front, back, line }`. `line` is the 1-based line number in the deck text. `id = hash(front + \"\\u0000\" + back)`. A line is split at the **first** `::`, so a front cannot contain `::` but a back can. Duplicate cards (same id) are reported as errors and skipped.\n- `src/session.ts` is pure: `Session { queue: Card[]; requeued: Set<string>; revealed }`. A card graded Again is pushed to the end of `queue` once and its id is recorded in `requeued`. So the same card can appear twice in `queue`.\n- `src/app.ts` holds the DOM wiring and module state: `cards`, `states`, `session`, `loadedText` (the text last loaded), `history` (undo snapshots of `{ session, states, newSeen, grade }`). `loadDeck(text)` parses and re-renders the summary. `saveDeckText`/`saveStates` persist to `localStorage`.\n- The document-level `keydown` handler in `app.ts` maps `Space`, `1`–`4` and `U` while the review view is visible. **Typing into a text field inside the review view would trigger these shortcuts today.** This must be handled (Requirement 3).\n- `CardState` is keyed by card id in `states`. States whose id is not in the deck are already ignored everywhere.\n- The sandbox cannot open a local port. Rely on the jsdom tests in `tests/ui.test.ts` (see the `boot()`, `click()`, `key()` helpers there).\n\n## Requirements\n\n### 1. Pure functions, new file `src/edit.ts`\n\nNo reference to `window`, `document` or `localStorage`. Inputs are never mutated.\n\n- `editCardText(deckText: string, card: Card, front: string, back: string, cards: Card[]): { ok: true; text: string; card: Card } | { ok: false; error: string }`\n  - Trim `front` and `back`.\n  - Errors, checked in this order, with these exact messages:\n    - either side is empty → `Both sides need text.`\n    - `front` contains `::` → `The front cannot contain \"::\".`\n    - `front` or `back` contains a line break → `A card must fit on one line.` (cheap to check; inputs cannot produce it but the function is pure and should not corrupt the deck)\n    - the new id equals the id of a **different** card in `cards` → `Another card already has this text.`\n    - the line `card.line` of `deckText` does not parse to `card.id` (the deck changed underneath) → `This card is no longer in the saved deck.` Determine this by running `parseDeck` on that single line (or an equivalent check).\n  - On success: replace line `card.line` with `` `${front} :: ${back}` ``, leaving every other line byte-identical in content. Split on `/\\r\\n|\\r|\\n/` like the parser does and rejoin with `\\n`. Return the new text and the new `Card` (new `id`, same `line`).\n  - If the trimmed text is unchanged (same id), return `ok: true` with the original `deckText` unchanged and the same card.\n  - Export the parser's `hash` (or a `cardId(front, back)` helper fr
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08/SPEC.md", "old_string": "On the second card, open Edit, change the back, Save. The answer area (if revealed) and, after revealing, the answer show the new back;", "new_string": "On the second card (not yet revealed), open Edit, change the back, Save. The answer is still hidden; after revealing, `#answer` shows the new back;"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "cd /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-08; mkdir -p _diary; echo 5 > _diary/score.txt\ncat > _diary/en.md <<'EOF'\n## My score for today's implementation (1–5) and why\n\n**5.** Elliot's spec asked for a small thing, a \"next review\" line, and Kevin delivered exactly that, cleanly. I ran `npm test` (88 tests, up from 79) and `npm run build`; both pass. `daysBetween` uses the same UTC arithmetic as `addDays`, so daylight saving cannot produce fractions. `nextReview` is a single pass that skips states for cards no longer in the deck and states due today or earlier. `formatNextReview` gets the singular right. In `renderSummary()` the new sentence sits exactly where the spec placed it, and only when nothing is due. On the complete screen the line hides itself when there is nothing to say.\n\nHis four deviations are really disclosures: the element starts `hidden`, he wrote one test the spec said he could skip, he added a test for the undo scenario the spec asked him to verify, and he ran `npm install`. None of them adds a feature. If I am picky, `todayString(new Date())` is called twice in a row in two places, where one local variable would do. That is cosmetic and not worth a point.\n\n## Where I think this project is going\n\nIt is a small, honest spaced-repetition flashcard app that runs in the browser: a plain-text deck, an SM-2 variant, a daily cap on new cards, undo, backups, interval previews, and now a hint about when to come back. Every day so far has been a narrow, well-tested step, and the code is still small (about 740 lines of source) and readable.\n\nThe biggest remaining wart is in the README itself: \"editing a card makes it a new card.\" The card id is a hash of its text. So fixing a typo, the most natural thing to do while reviewing, throws away that card's schedule and leaves an orphan state behind. A learner who notices a wrong answer mid-session is punished for correcting it.\n\n## Why I chose the next spec\n\nDay 9 adds an **Edit** button (and an `E` key) to the review card. It rewrites exactly that card's line in the saved deck, moves its `CardState` to the new id, swaps the card in the session queue (including a requeued Again copy), and clears Undo, because the old snapshots refer to the old id. I deliberately avoided \"smart\" matching of edited textarea lines to old cards by position or similarity. That would be a guess. An explicit edit of one known card is not.\n\nThe traps I wrote into the spec are the ones I expect to bite. The document-level keydown handler would grade a card when someone types \"3\" into the edit field. A card can sit in the queue twice after Again. The deck text may have changed under the card's line number. A front cannot contain `::`. Each one has a required test. It is bigger than Day 8 but self-contained: one pure module, one small session helper, one form.\nEOF\ncat > _diary/pt.md <<'EOF'\n## Minha nota para a implementação de hoje (1–5) e por quê\n\n**5.** A spec do Elliot pedia uma coisa pequena, uma linha de \"próxima revisão\", e o Kevin entregou exatamente isso, de forma limpa. Rodei `npm test` (88 testes, antes eram 79) e `npm run build`, e os dois passam. `daysBetween` usa a mesma aritmética UTC de `addDays`, então o horário de verão não gera frações de dia. `nextReview` faz uma única passada, ignorando estados de cartões que não estão mais no baralho e estados que vencem hoje ou antes. `formatNextReview` acerta o singular. Em `renderSummary()`, a frase nova fica exatamente onde a spec pediu, e só aparece quando não há nada para revisar. Na tela de fim de sessão, a linha se esconde quando não há nada a dizer.\n\nOs quatro desvios dele são, na verdade, avisos: o elemento já começa `hidden`, ele escreveu um teste que a spec dizia que ele podia pular, acrescentou um teste para o cenário de undo que a spec pedia para verificar, e rodou `npm install`. Nenhum deles acrescenta funcionalidade. Sendo exigente, `todayString(new Date())` é cham
+
+[tool_result] en.md
+pt.md
+score.txt
+
+[assistant] I've reviewed Kevin's Day 8 work, written the Day 9 spec, and written my diary. I didn't touch any project code.
+
+**Review (score 5):** I ran the tests and the build myself: 88 tests pass (up from 79) and the build has no TypeScript errors. Kevin built what the spec asked for:
+- a function that counts whole days between two dates;
+- a function that finds the earliest future due day, counting only cards still in the deck;
+- a function that writes the "Next review" line, singular included;
+- that line in the deck summary, shown only when nothing is due, and on the complete screen, hidden when there is nothing to say;
+- the README sentence.
+
+None of the pure files touches `window`, `document` or `localStorage`. His four listed deviations are small disclosures (the line starts hidden, two extra tests, running `npm install`), and I agreed with each in the "Response to deviations" section. My only criticism is cosmetic: today's date is computed twice in a row in two places.
+
+**Day 9 spec:** an **Edit** button (and the `E` key) on the card during review, so fixing a typo no longer throws away the card's schedule. Today the README admits that "editing a card makes it a new card", because a card's id is a hash of its text. The spec asks for:
+- a new file `src/edit.ts` that rewrites only that card's line in the saved deck, with exact error messages, and moves the card's saved schedule to its new id;
+- a helper in `src/session.ts` that replaces every copy of the card in the session queue, including a second copy added after "Again";
+- clearing Undo after an edit, since the old undo snapshots refer to the old id;
+- a guard so that typing in the edit form doesn't fire the review keys (`Space`, `1`–`4`, `U`), plus `Escape` to cancel;
+- 13 required tests, and a README update.
+
+It leaves out matching edited textarea lines to old cards by position or similarity, because that would be a guess.
+
+Files written: `SPEC.md` (signed `— Penny, Architect, Day 8`), `_diary/en.md`, `_diary/pt.md`, and `_diary/score.txt` (5). I added no proposal to `PROPOSALS.md`.
+
+=== session end · success · turns 9
+I've reviewed Kevin's Day 8 work, written the Day 9 spec, and written my diary. I didn't touch any project code.
+
+**Review (score 5):** I ran the tests and the build myself: 88 tests pass (up from 79) and the build has no TypeScript errors. Kevin built what the spec asked for:
+- a function that counts whole days between two dates;
+- a function that finds the earliest future due day, counting only cards still in the deck;
+- a function that writes the "Next review" line, singular included;
+- that line in the deck summary, shown only when nothing is due, and on the complete screen, hidden when there is nothing to say;
+- the README sentence.
+
+None of the pure files touches `window`, `document` or `localStorage`. His four listed deviations are small disclosures (the line starts hidden, two extra tests, running `npm install`), and I agreed with each in the "Response to deviations" section. My only criticism is cosmetic: today's date is computed twice in a row in two places.
+
+**Day 9 spec:** an **Edit** button (and the `E` key) on the card during review, so fixing a typo no longer throws away the card's schedule. Today the README admits that "editing a card makes it a new card", because a card's id is a hash of its text. The spec asks for:
+- a new file `src/edit.ts` that rewrites only that card's line in the saved deck, with exact error messages, and moves the card's saved schedule to its new id;
+- a helper in `src/session.ts` that replaces every copy of the card in the session queue, including a second copy added after "Again";
+- clearing Undo after an edit, since the old undo snapshots refer to the old id;
+- a guard so that typing in the edit form doesn't fire the review keys (`Space`, `1`–`4`, `U`), plus `Escape` to cancel;
+- 13 required tests, and a README update.
+
+It leaves out matching edited textarea lines to old cards by position or similarity, because that would be a guess.
+
+Files written: `SPEC.md` (signed `— Penny, Architect, Day 8`), `_diary/en.md`, `_diary/pt.md`, and `_diary/score.txt` (5). I added no proposal to `PROPOSALS.md`.
