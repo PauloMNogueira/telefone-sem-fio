@@ -357,5 +357,37 @@
         }
       ]
     }
+  },
+  {
+    "day": 9,
+    "date": "2026-12-19",
+    "lost": true,
+    "implementer": "Stanley",
+    "architect": "Cox",
+    "implementer_score": null,
+    "architect_score": null,
+    "judge_score": null,
+    "pr": null,
+    "metrics": {
+      "implementer": [
+        {
+          "model": "claude-sonnet-5-5",
+          "attempt": 1,
+          "exit_code": 1,
+          "timed_out": false,
+          "subtype": "success",
+          "num_turns": 19,
+          "duration_min": 139.1,
+          "cost_usd_equiv": 0.5197957,
+          "input_tokens": 32,
+          "output_tokens": 10062,
+          "cache_read_tokens": 396997,
+          "cache_write_tokens": 82013,
+          "problems": [
+            "diary missing"
+          ]
+        }
+      ]
+    }
   }
 ]

@@ -1,4 +1,7 @@
 {
-  "last_day": 8,
-  "last_run_date": "2026-12-18"
+  "last_day": 9,
+  "last_run_date": "2026-12-19",
+  "lost_days": [
+    9
+  ]
 }

@@ -1,0 +1,416 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/SPEC.md"}
+
+[tool_result] 1	# SPEC.md
+2	
+3	## Day
+4	
+5	Spec for Day 9 of 30.
+6	
+7	## Goal
+8	
+9	Fix a card without losing its schedule.
+10	
+11	Today a card is identified by a hash of its text. The README says it plainly: "editing a card makes it a new card." So the moment a learner most wants to fix a card, when they see a typo or a wrong answer during review, is the moment fixing it costs the most: they must leave the session, find the line in the textarea, edit it, press Load, and the card starts again from zero. Its old schedule stays behind as an orphan.
+12	
+13	Today we add an **Edit** button to the review card. It edits the current card in place: the deck line is rewritten, the card's schedule moves to its new id, and the session continues with the corrected card. This is a narrow change to one card, and the user starts it on purpose. No guessing at which lines "used to be" which cards.
+14	
+15	## Context
+16	
+17	State at the end of Day 8 (implemented by Kevin):
+18	
+19	- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (88 tests, 7 files) and `npm run build` pass. I ran both.
+20	- `src/parser.ts`: `Card { id, front, back, line }`. `line` is the 1-based line number in the deck text. `id = hash(front + "\u0000" + back)`. A line is split at the **first** `::`, so a front cannot contain `::` but a back can. Duplicate cards (same id) are reported as errors and skipped.
+21	- `src/session.ts` is pure: `Session { queue: Card[]; requeued: Set<string>; revealed }`. A card graded Again is pushed to the end of `queue` once and its id is recorded in `requeued`. So the same card can appear twice in `queue`.
+22	- `src/app.ts` holds the DOM wiring and module state: `cards`, `states`, `session`, `loadedText` (the text last loaded), `history` (undo snapshots of `{ session, states, newSeen, grade }`). `loadDeck(text)` parses and re-renders the summary. `saveDeckText`/`saveStates` persist to `localStorage`.
+23	- The document-level `keydown` handler in `app.ts` maps `Space`, `1`–`4` and `U` while the review view is visible. **Typing into a text field inside the review view would trigger these shortcuts today.** This must be handled (Requirement 3).
+24	- `CardState` is keyed by card id in `states`. States whose id is not in the deck are already ignored everywhere.
+25	- The sandbox cannot open a local port. Rely on the jsdom tests in `tests/ui.test.ts` (see the `boot()`, `click()`, `key()` helpers there).
+26	
+27	## Requirements
+28	
+29	### 1. Pure functions, new file `src/edit.ts`
+30	
+31	No reference to `window`, `document` or `localStorage`. Inputs are never mutated.
+32	
+33	- `editCardText(deckText: string, card: Card, front: string, back: string, cards: Card[]): { ok: true; text: string; card: Card } | { ok: false; error: string }`
+34	  - Trim `front` and `back`.
+35	  - Errors, checked in this order, with these exact messages:
+36	    - either side is empty → `Both sides need text.`
+37	    - `front` contains `::` → `The front cannot contain "::".`
+38	    - `front` or `back` contains a line break → `A card must fit on one line.` (cheap to check; inputs cannot produce it but the function is pure and should not corrupt the deck)
+39	    - the new id equals the id of a **different** card in `cards` → `Another card already has this text.`
+40	    - the line `card.line` of `deckText` does not parse to `card.id` (the deck changed underneath) → `This card is no longer in the saved deck.` Determine this by running `parseDeck` on that single line (or an equivalent check).
+41	  - On success: replace line `card.line` with `` `${front} :: ${back}` ``, leaving every other line byte-identical in content. Split on `/\r\n|\r|\n/` like the parser does and rejoin with `\n`. Return the new text and the new `Card` (new `id`, same `line`).
+42	  - If the trimmed text is unchanged (same id), return `ok: true` with the original `deckText` unchanged and the same card.
+43	  - Export the parser's `hash` (or a `cardId(front, back)` helper from `parser.ts`) so the id is comput
+… [8935 chars truncated]
+
+[tool_use Bash] {"command": "ls && cat README.md | head -50 && find . -path ./node_modules -prune -o -type f -not -path './.git/*' -print | head -80"}
+
+[tool_result] DEVIATIONS.md
+PROPOSALS.md
+README.md
+SPEC.md
+index.html
+package-lock.json
+package.json
+src
+tests
+tsconfig.json
+vite.config.ts
+# Telefone sem fio
+
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). A variant of the SM-2 spaced-repetition algorithm decides when each card comes back: Hard gives a shorter interval than Good, and Easy a longer one. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+
+## Run
+
+Requires [Node.js](https://nodejs.org) (developed on Node 24).
+
+```sh
+npm install   # once
+npm start     # then open the address it prints
+```
+
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer and `1`–`4` grade it. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups.
+
+## Test and build
+
+```sh
+npm test        # unit and jsdom UI tests
+npm run build   # type-check, then static build in dist/
+```
+
+`dist/` can be served by any static file host, from any sub-path.
+
+## Card format
+
+One card per line, written as `front :: back`:
+
+```
+# Capitals
+France :: Paris
+Japan :: Tokyo
+Brazil :: Brasília
+```
+
+- Empty lines and lines starting with `#` are ignored.
+- The line is split at the first `::`, so the back may contain `::` too.
+- Lines without `::`, with an empty side, or repeating an earlier card are reported with their line number and skipped.
+- A card is identified by its text. You can reorder lines or add new ones without losing any schedule, but editing a card makes it a new card.
+
+## Backup
+
+Your progress lives only in this browser's `localStorage`. Clearing site data or switching browser or machine loses it, so use the buttons under the deck:
+
+- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.
+- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.
+
+## Links
+./index.html
+./tests/scheduler.test.ts
+./tests/parser.test.ts
+./tests/storage.test.ts
+./tests/today.test.ts
+./tests/ui.test.ts
+./tests/session.test.ts
+./tests/backup.test.ts
+./PROPOSALS.md
+./README.md
+./.gitignore
+./package-lock.json
+./package.json
+./tsconfig.json
+./SPEC.md
+./vite.config.ts
+./DEVIATIONS.md
+./src/main.ts
+./src/scheduler.ts
+./src/sample.ts
+./src/app.ts
+./src/storage.ts
+./src/today.ts
+./src/parser.ts
+./src/session.ts
+./src/style.css
+./src/backup.ts
+
+[tool_use Bash] {"command": "cat src/parser.ts src/session.ts src/app.ts index.html; sed -n 1,80p tests/ui.test.ts; ls node_modules | head -2"}
+
+[tool_result] export interface Card {
+  id: string;
+  front: string;
+  back: string;
+  /** 1-based line number in the deck text. */
+  line: number;
+}
+
+export interface ParseError {
+  line: number;
+  message: string;
+}
+
+const SEPARATOR = '::';
+
+/** 32-bit FNV-1a over UTF-16 code units, as 8 hex digits. */
+function hash(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+export function parseDeck(text: string): { cards: Card[]; errors: ParseError[] } {
+  const cards: Card[] = [];
+  const errors: ParseError[] = [];
+  const lineById = new Map<string, number>();
+
+  text.split(/\r\n|\r|\n/).forEach((raw, index) => {
+    const line = index + 1;
+    const content = raw.trim();
+    if (content === '' || content.startsWith('#')) return;
+
+    const at = content.indexOf(SEPARATOR);
+    if (at === -1) {
+      errors.push({ line, message: 'Missing "::" separator' });
+      return;
+    }
+
+    const front = content.slice(0, at).trim();
+    const back = content.slice(at + SEPARATOR.length).trim();
+    if (front === '' || back === '') {
+      const side = front === '' ? 'front' : 'back';
+      errors.push({ line, message: `Empty ${side} side` });
+      return;
+    }
+
+    const id = hash(`${front}\u0000${back}`);
+    const firstLine = lineById.get(id);
+    if (firstLine !== undefined) {
+      errors.push({ line, message: `Duplicate of the card on line ${firstLine}` });
+      return;
+    }
+
+    lineById.set(id, line);
+    cards.push({ id, front, back, line });
+  });
+
+  return { cards, errors };
+}
+import type { Card } from './parser';
+import { newState, review, type Grade, type States } from './scheduler';
+
+export interface Session {
+  queue: Card[];
+  /** Ids of cards already put back once in this session after an "Again". */
+  requeued: Set<string>;
+  revealed: boolean;
+}
+
+export function createSession(cards: Card[]): Session {
+  return { queue: [...cards], requeued: new Set(), revealed: false };
+}
+
+export function current(session: Session): Card | undefined {
+  return session.queue[0];
+}
+
+export function remaining(session: Session): number {
+  return session.queue.length;
+}
+
+export function isRevealed(session: Session): boolean {
+  return session.revealed;
+}
+
+/** Returns a new session; the input is not modified. */
+export function reveal(session: Session): Session {
+  if (!current(session) || session.revealed) return session;
+  return { ...session, revealed: true };
+}
+
+/** Does nothing (returns the same objects) unless a card is current and revealed. */
+export function gradeCurrent(
+  session: Session,
+  grade: Grade,
+  states: States,
+  today: string,
+): { session: Session; states: States } {
+  const card = current(session);
+  if (!card || !session.revealed) return { session, states };
+
+  const nextStates = { ...states, [card.id]: review(states[card.id] ?? newState(today), grade, today) };
+  const queue = session.queue.slice(1);
+  const requeued = new Set(session.requeued);
+  if (grade === 'again' && !requeued.has(card.id)) {
+    requeued.add(card.id);
+    queue.push(card);
+  }
+  return { session: { queue, requeued, revealed: false }, states: nextStates };
+}
+
+/** Returns a copy that is not revealed (the same object if it already is not). */
+export function hide(session: Session): Session {
+  return session.revealed ? { ...session, revealed: false } : session;
+}
+import { parseDeck, type Card, type ParseError } from './parser';
+import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+import {
+  loadDeckText,
+  loadNewPerDay,
+  loadNewSeen,
+  loadStates,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+} from './storage';
+import { formatNextReview, nextReview, selectToday } from './today';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  hide,
+  isRevealed,
+  remaining,
+  reveal as reveal
+… [15025 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "(npm install >/dev/null 2>&1; echo installed) && python3 - <<'EOF'\nimport re\np='src/parser.ts'\ns=open(p).read()\ns=s.replace(\"\"\"export function parseDeck\"\"\",\"\"\"/** The id of a card with these (already trimmed) sides. */\nexport function cardId(front: string, back: string): string {\n  return hash(`${front}\\\\u0000${back}`);\n}\n\nexport function parseDeck\"\"\",1)\ns=s.replace(\"const id = hash(`${front}\\\\u0000${back}`);\",\"const id = cardId(front, back);\")\nopen(p,'w').write(s)\n\np='src/session.ts'\ns=open(p).read()\ns+=\"\"\"\n/** Returns a new session where every queue entry of `oldId` is replaced by `card`. */\nexport function replaceCard(session: Session, oldId: string, card: Card): Session {\n  const requeued = new Set(session.requeued);\n  if (requeued.delete(oldId)) requeued.add(card.id);\n  return {\n    ...session,\n    queue: session.queue.map((entry) => (entry.id === oldId ? card : entry)),\n    requeued,\n  };\n}\n\"\"\"\nopen(p,'w').write(s)\n\np='index.html'\ns=open(p).read()\ns=s.replace(\"\"\"            <button type=\"button\" id=\"show\">Show answer <kbd>Space</kbd></button>\n          </div>\"\"\",\"\"\"            <button type=\"button\" id=\"show\">Show answer <kbd>Space</kbd></button>\n            <button type=\"button\" id=\"edit\">Edit <kbd>E</kbd></button>\n          </div>\n          <form id=\"edit-form\" hidden>\n            <p><label for=\"edit-front\">Front</label> <input type=\"text\" id=\"edit-front\" autocomplete=\"off\" /></p>\n            <p><label for=\"edit-back\">Back</label> <input type=\"text\" id=\"edit-back\" autocomplete=\"off\" /></p>\n            <div class=\"actions\">\n              <button type=\"submit\" id=\"edit-save\">Save</button>\n              <button type=\"button\" id=\"edit-cancel\">Cancel</button>\n            </div>\n            <p id=\"edit-error\" role=\"alert\"></p>\n          </form>\"\"\")\nopen(p,'w').write(s)\nEOF\ncat > src/edit.ts <<'EOF'\nimport { cardId, parseDeck, type Card } from './parser';\nimport type { States } from './scheduler';\n\nexport type EditResult = { ok: true; text: string; card: Card } | { ok: false; error: string };\n\nexport function editCardText(\n  deckText: string,\n  card: Card,\n  front: string,\n  back: string,\n  cards: Card[],\n): EditResult {\n  front = front.trim();\n  back = back.trim();\n  if (front === '' || back === '') return { ok: false, error: 'Both sides need text.' };\n  if (front.includes('::')) return { ok: false, error: 'The front cannot contain \"::\".' };\n  if (/[\\r\\n]/.test(front) || /[\\r\\n]/.test(back)) {\n    return { ok: false, error: 'A card must fit on one line.' };\n  }\n  const id = cardId(front, back);\n  if (cards.some((other) => other.id === id && other.id !== card.id)) {\n    return { ok: false, error: 'Another card already has this text.' };\n  }\n  const lines = deckText.split(/\\r\\n|\\r|\\n/);\n  const old = parseDeck(lines[card.line - 1] ?? '').cards[0];\n  if (!old || old.id !== card.id) {\n    return { ok: false, error: 'This card is no longer in the saved deck.' };\n  }\n  if (id === card.id) return { ok: true, text: deckText, card };\n  lines[card.line - 1] = `${front} :: ${back}`;\n  return { ok: true, text: lines.join('\\n'), card: { id, front, back, line: card.line } };\n}\n\n/** Stores the state of `fromId` under `toId`. Returns `states` itself when there is nothing to move. */\nexport function moveState(states: States, fromId: string, toId: string): States {\n  if (fromId === toId || states[fromId] === undefined) return states;\n  const { [fromId]: moved, ...rest } = states;\n  return { ...rest, [toId]: moved };\n}\nEOF\ngrep -n \"States\" src/scheduler.ts | head -3"}
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/src/edit.ts", "content": "import { cardId, parseDeck, type Card } from './parser';\nimport type { States } from './scheduler';\n\nexport type EditResult = { ok: true; text: string; card: Card } | { ok: false; error: string };\n\nexport function editCardText(\n  deckText: string,\n  card: Card,\n  front: string,\n  back: string,\n  cards: Card[],\n): EditResult {\n  front = front.trim();\n  back = back.trim();\n  if (front === '' || back === '') return { ok: false, error: 'Both sides need text.' };\n  if (front.includes('::')) return { ok: false, error: 'The front cannot contain \"::\".' };\n  if (/[\\r\\n]/.test(front) || /[\\r\\n]/.test(back)) {\n    return { ok: false, error: 'A card must fit on one line.' };\n  }\n  const id = cardId(front, back);\n  if (cards.some((other) => other.id === id && other.id !== card.id)) {\n    return { ok: false, error: 'Another card already has this text.' };\n  }\n  const lines = deckText.split(/\\r\\n|\\r|\\n/);\n  const old = parseDeck(lines[card.line - 1] ?? '').cards[0];\n  if (!old || old.id !== card.id) {\n    return { ok: false, error: 'This card is no longer in the saved deck.' };\n  }\n  if (id === card.id) return { ok: true, text: deckText, card };\n  lines[card.line - 1] = `${front} :: ${back}`;\n  return { ok: true, text: lines.join('\\n'), card: { id, front, back, line: card.line } };\n}\n\n/** Stores the state of `fromId` under `toId`. Returns `states` itself when there is nothing to move. */\nexport function moveState(states: States, fromId: string, toId: string): States {\n  if (fromId === toId || states[fromId] === undefined) return states;\n  const next: States = { ...states };\n  next[toId] = next[fromId];\n  delete next[fromId];\n  return next;\n}\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/src/edit.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "npm install >/dev/null 2>&1; ls node_modules | wc -l; cat > $TMPDIR/p.py <<'EOF'\np='src/parser.ts'\ns=open(p).read()\ns=s.replace(\"export function parseDeck\",\"/** The id of a card with these (already trimmed) sides. */\\nexport function cardId(front: string, back: string): string {\\n  return hash(front + '\\\\u0000' + back);\\n}\\n\\nexport function parseDeck\",1)\ns=s.replace(\"const id = hash(`${front}\\\\u0000${back}`);\",\"const id = cardId(front, back);\")\nopen(p,'w').write(s)\n\np='src/session.ts'\ns=open(p).read()\ns+=\"\"\"\n/** Returns a new session where every queue entry of `oldId` is replaced by `card`. */\nexport function replaceCard(session: Session, oldId: string, card: Card): Session {\n  const requeued = new Set(session.requeued);\n  if (requeued.delete(oldId)) requeued.add(card.id);\n  return {\n    ...session,\n    queue: session.queue.map((entry) => (entry.id === oldId ? card : entry)),\n    requeued,\n  };\n}\n\"\"\"\nopen(p,'w').write(s)\n\np='index.html'\ns=open(p).read()\ns=s.replace(\"\"\"            <button type=\"button\" id=\"show\">Show answer <kbd>Space</kbd></button>\n          </div>\"\"\",\"\"\"            <button type=\"button\" id=\"show\">Show answer <kbd>Space</kbd></button>\n            <button type=\"button\" id=\"edit\">Edit <kbd>E</kbd></button>\n          </div>\n          <form id=\"edit-form\" hidden>\n            <p><label for=\"edit-front\">Front</label> <input type=\"text\" id=\"edit-front\" autocomplete=\"off\" /></p>\n            <p><label for=\"edit-back\">Back</label> <input type=\"text\" id=\"edit-back\" autocomplete=\"off\" /></p>\n            <div class=\"actions\">\n              <button type=\"submit\" id=\"edit-save\">Save</button>\n              <button type=\"button\" id=\"edit-cancel\">Cancel</button>\n            </div>\n            <p id=\"edit-error\" role=\"alert\"></p>\n          </form>\"\"\")\nopen(p,'w').write(s)\nEOF\npython3 $TMPDIR/p.py; grep -n cardId src/parser.ts"}
+
+[tool_result ERROR] A variable in this command can't be checked before it runs
+
+[thinking] 
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/src/parser.ts", "old_string": "export function parseDeck(", "new_string": "/** The id of a card with these (already trimmed) sides. */\nexport function cardId(front: string, back: string): string {\n  return hash(`${front}\\u0000${back}`);\n}\n\nexport function parseDeck("}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/src/parser.ts has been updated successfully.
+
+[assistant] API Error: Your computer went to sleep mid-response. The response above may be incomplete.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/src/parser.ts", "old_string": "    const id = hash(`${front}\\u0000${back}`);", "new_string": "    const id = cardId(front, back);"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/src/parser.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/src/session.ts", "old_string": "/** Returns a copy that is not revealed", "new_string": "/** Returns a new session where every queue entry of `oldId` is replaced by `card`. */\nexport function replaceCard(session: Session, oldId: string, card: Card): Session {\n  const requeued = new Set(session.requeued);\n  if (requeued.delete(oldId)) requeued.add(card.id);\n  return {\n    ...session,\n    queue: session.queue.map((entry) => (entry.id === oldId ? card : entry)),\n    requeued,\n  };\n}\n\n/** Returns a copy that is not revealed"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/src/session.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/index.html", "old_string": "            <button type=\"button\" id=\"show\">Show answer <kbd>Space</kbd></button>\n          </div>", "new_string": "            <button type=\"button\" id=\"show\">Show answer <kbd>Space</kbd></button>\n            <button type=\"button\" id=\"edit\">Edit <kbd>E</kbd></button>\n          </div>\n          <form id=\"edit-form\" hidden>\n            <p><label for=\"edit-front\">Front</label> <input type=\"text\" id=\"edit-front\" autocomplete=\"off\" /></p>\n            <p><label for=\"edit-back\">Back</label> <input type=\"text\" id=\"edit-back\" autocomplete=\"off\" /></p>\n            <div class=\"actions\">\n              <button type=\"submit\" id=\"edit-save\">Save</button>\n              <button type=\"button\" id=\"edit-cancel\">Cancel</button>\n            </div>\n            <p id=\"edit-error\" role=\"alert\"></p>\n          </form>"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/index.html has been updated successfully.
+
+[tool_use Bash] {"command": "npm install 2>&1 | tail -2"}
+
+[tool_result] found 0 vulnerabilities
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > edit.py <<'EOF'\np='src/app.ts'\ns=open(p).read()\ndef rep(a,b):\n    global s\n    assert a in s, a\n    s=s.replace(a,b,1)\nrep(\"import { createBackup\",\"import { editCardText, moveState } from './edit';\\nimport { createBackup\")\nrep(\"  remaining,\\n  reveal as\",\"  remaining,\\n  replaceCard,\\n  reveal as\")\nrep(\"  const undoButton = element<HTMLButtonElement>('undo');\\n\",\"\"\"  const undoButton = element<HTMLButtonElement>('undo');\n  const editButton = element<HTMLButtonElement>('edit');\n  const editForm = element<HTMLFormElement>('edit-form');\n  const editFront = element<HTMLInputElement>('edit-front');\n  const editBack = element<HTMLInputElement>('edit-back');\n  const editCancel = element<HTMLButtonElement>('edit-cancel');\n  const editError = element('edit-error');\n\"\"\")\nrep(\"\"\"    undoButton.disabled = history.length === 0;\n    const card\"\"\",\"\"\"    undoButton.disabled = history.length === 0;\n    closeEditForm();\n    const card\"\"\")\nrep(\"\"\"  function reveal(): void {\n    const card = current(session);\n    if (!card || isRevealed(session)) return;\n    session = revealSession(session);\n    answer\"\"\",\"\"\"  function closeEditForm(): void {\n    editForm.hidden = true;\n    editError.textContent = '';\n    editButton.hidden = false;\n  }\n\n  function openEditForm(): void {\n    const card = current(session);\n    if (!card || !editForm.hidden) return;\n    editFront.value = card.front;\n    editBack.value = card.back;\n    editError.textContent = '';\n    editForm.hidden = false;\n    editButton.hidden = true;\n    editFront.focus();\n  }\n\n  function cancelEdit(): void {\n    closeEditForm();\n    if (isRevealed(session)) editButton.focus();\n    else showButton.focus();\n  }\n\n  function saveEdit(): void {\n    const card = current(session);\n    if (!card) return;\n    const result = editCardText(loadedText ?? '', card, editFront.value, editBack.value, cards);\n    if (!result.ok) {\n      editError.textContent = result.error;\n      return;\n    }\n    if (result.card.id === card.id) {\n      cancelEdit();\n      return;\n    }\n    saveDeckText(result.text);\n    deckText.value = result.text;\n    loadDeck(result.text);\n    states = moveState(states, card.id, result.card.id);\n    saveStates(states);\n    session = replaceCard(session, card.id, result.card);\n    history.length = 0;\n    renderCard();\n    if (isRevealed(session)) showAnswer();\n  }\n\n  function reveal(): void {\n    const card = current(session);\n    if (!card || isRevealed(session)) return;\n    session = revealSession(session);\n    showAnswer();\n  }\n\n  function showAnswer(): void {\n    const card = current(session);\n    if (!card) return;\n    answer\"\"\")\nrep(\"  undoButton.addEventListener('click', undo);\\n\",\"\"\"  undoButton.addEventListener('click', undo);\n  editButton.addEventListener('click', openEditForm);\n  editCancel.addEventListener('click', cancelEdit);\n  editForm.addEventListener('submit', (event) => {\n    event.preventDefault();\n    saveEdit();\n  });\n\"\"\")\nrep(\"\"\"    if (event.ctrlKey || event.metaKey || event.altKey) return;\n\"\"\",\"\"\"    if (event.ctrlKey || event.metaKey || event.altKey) return;\n\n    if (!editForm.hidden) {\n      if (event.key === 'Escape') cancelEdit();\n      return;\n    }\n\"\"\")\nrep(\"\"\"    if (event.key === ' ') {\"\"\",\"\"\"    if (event.key === 'e' || event.key === 'E') {\n      event.preventDefault();\n      if (!event.repeat) openEditForm();\n      return;\n    }\n\n    if (event.key === ' ') {\"\"\")\nopen(p,'w').write(s)\nEOF\npython3 edit.py && rm edit.py && npx tsc --noEmit && echo ok; sed -n 80,400p tests/ui.test.ts | grep -n \"sample\\|SAMPLE\" | head; head -12 src/sample.ts; head -20 tests/session.test.ts"}
+
+[tool_result] ok
+export const SAMPLE_DECK = `# World capitals: one card per line, written as "front :: back"
+France :: Paris
+Japan :: Tokyo
+Brazil :: Brasília
+Canada :: Ottawa
+Australia :: Canberra
+Egypt :: Cairo
+Kenya :: Nairobi
+Peru :: Lima
+Norway :: Oslo
+Thailand :: Bangkok
+`;
+import { describe, expect, it } from 'vitest';
+import { createSession, current, gradeCurrent, hide, isRevealed, remaining, reveal } from '../src/session';
+import type { Card } from '../src/parser';
+
+const card = (n: string): Card => ({ id: n, front: `f${n}`, back: `b${n}` }) as Card;
+const A = card('a');
+const B = card('b');
+const C = card('c');
+const TODAY = '2026-01-01';
+
+describe('session', () => {
+  it('keeps queue order', () => {
+    const s = createSession([A, B, C]);
+    expect(current(s)).toBe(A);
+    expect(remaining(s)).toBe(3);
+    expect(isRevealed(s)).toBe(false);
+  });
+
+  it('does nothing when grading without reveal', () => {
+    const s = createSession([A, B]);
+
+[thinking] 
+
+[user] Your response above was cut off mid-stream. Resume directly from where it stops — no apology, no recap. If none of it survived, answer the request from the start.
+
+[thinking] 
+
+[user] Your response above was cut off mid-stream. Resume directly from where it stops — no apology, no recap. If none of it survived, answer the request from the start.
+
+[thinking] 
+
+[tool_use Bash] {"command": "grep -n \"export\" src/scheduler.ts | head -20; tail -5 tests/ui.test.ts; tail -4 tests/session.test.ts"}
+
+[tool_result] 1:export interface CardState {
+10:export type States = Record<string, CardState>;
+12:export type Grade = 'again' | 'hard' | 'good' | 'easy';
+30:export function todayString(d: Date): string {
+34:export function addDays(day: string, n: number): string {
+42:export function daysBetween(from: string, to: string): number {
+50:export function newState(today: string): CardState {
+55:export function review(state: CardState, grade: Grade, today: string): CardState {
+89:export function isDue(state: CardState | undefined, today: string): boolean {
+94:export function isCardState(value: unknown): value is CardState {
+107:export function previewIntervals(state: CardState | undefined, today: string): Record<Grade, number> {
+118:export function formatInterval(days: number): string {
+      click('load');
+      expect($('summary').textContent).not.toContain('Next review');
+    });
+  });
+});
+    const plain = createSession([A]);
+    expect(hide(plain)).toBe(plain);
+  });
+});
+
+[tool_use Bash] {"command": "cat > tests/edit.test.ts <<'EOF'\nimport { describe, expect, it } from 'vitest';\nimport { editCardText, moveState } from '../src/edit';\nimport { parseDeck } from '../src/parser';\nimport { newState, type States } from '../src/scheduler';\n\nconst DECK = '# title\\nA :: 1\\nB :: 2\\n\\nC :: 3';\n\nfunction setup() {\n  const { cards } = parseDeck(DECK);\n  return { cards, b: cards.find((c) => c.front === 'B')! };\n}\n\ndescribe('editCardText', () => {\n  it('replaces only the target line', () => {\n    const { cards, b } = setup();\n    const r = editCardText(DECK, b, ' New front ', 'New back', cards);\n    expect(r.ok).toBe(true);\n    if (!r.ok) return;\n    expect(r.text.split('\\n')).toEqual(['# title', 'A :: 1', 'New front :: New back', '', 'C :: 3']);\n  });\n\n  it('returns the card the parser gives for the new line', () => {\n    const { cards, b } = setup();\n    const r = editCardText(DECK, b, 'X', 'Y', cards);\n    if (!r.ok) throw new Error('expected ok');\n    const parsed = parseDeck(r.text).cards.find((c) => c.front === 'X')!;\n    expect(r.card).toEqual(parsed);\n    expect(r.card.line).toBe(b.line);\n  });\n\n  it('reports each error', () => {\n    const { cards, b } = setup();\n    const err = (text: string, f: string, k: string) => {\n      const r = editCardText(text, b, f, k, cards);\n      return r.ok ? 'ok' : r.error;\n    };\n    expect(err(DECK, ' ', 'x')).toBe('Both sides need text.');\n    expect(err(DECK, 'a::b', 'x')).toBe('The front cannot contain \"::\".');\n    expect(err(DECK, 'a\\nb', 'x')).toBe('A card must fit on one line.');\n    expect(err(DECK, 'A', '1')).toBe('Another card already has this text.');\n    expect(err(DECK.replace('B :: 2', 'Z :: 9'), 'q', 'r')).toBe('This card is no longer in the saved deck.');\n  });\n\n  it('accepts :: in the back', () => {\n    const { cards, b } = setup();\n    const r = editCardText(DECK, b, 'F', 'x :: y', cards);\n    if (!r.ok) throw new Error('expected ok');\n    const parsed = parseDeck(r.text).cards.find((c) => c.front === 'F')!;\n    expect(parsed.back).toBe('x :: y');\n    expect(parsed.id).toBe(r.card.id);\n  });\n\n  it('keeps everything when unchanged after trimming', () => {\n    const { cards, b } = setup();\n    const r = editCardText(DECK, b, ' B ', ' 2 ', cards);\n    expect(r).toEqual({ ok: true, text: DECK, card: b });\n  });\n});\n\ndescribe('moveState', () => {\n  const s1 = newState('2026-01-01');\n  const s2 = { ...newState('2026-01-02') };\n\n  it('moves the state without touching others or the input', () => {\n    const input: States = { a: s1, b: s2 };\n    const out = moveState(input, 'a', 'c');\n    expect(out).toEqual({ b: s2, c: s1 });\n    expect(input).toEqual({ a: s1, b: s2 });\n  });\n\n  it('returns an equal map when fromId is missing', () => {\n    const input: States = { b: s2 };\n    expect(moveState(input, 'a', 'c')).toEqual({ b: s2 });\n  });\n});\nEOF\npython3 - <<'EOF'\np='tests/session.test.ts'\ns=open(p).read()\ns=s.replace(\"hide, isRevealed, remaining, reveal }\",\"hide, isRevealed, remaining, replaceCard, reveal }\",1)\ni=s.rstrip().rfind('});')\ns=s[:i]+\"\"\"\n  it('replaceCard replaces all queue entries and the requeued id', () => {\n    const s = { queue: [A, B, A], requeued: new Set(['a']), revealed: true };\n    const N = card('n');\n    const out = replaceCard(s, 'a', N);\n    expect(out.queue).toEqual([N, B, N]);\n    expect([...out.requeued]).toEqual(['n']);\n    expect(out.revealed).toBe(true);\n    expect(s.queue).toEqual([A, B, A]);\n    expect([...s.requeued]).toEqual(['a']);\n  });\n});\n\"\"\"\nopen(p,'w').write(s)\n\np='tests/ui.test.ts'\ns=open(p).read()\ni=s.rstrip().rfind('});')\ns=s[:i]+\"\"\"\n  describe('edit', () => {\n    const input = (id: string) => $(id) as HTMLInputElement;\n    const submit = () => $('edit-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));\n\n    async function started(): Promise<void> {\n      await boot();\n      click
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/tests/edit.test.ts", "content": "import { describe, expect, it } from 'vitest';\nimport { editCardText, moveState } from '../src/edit';\nimport { parseDeck } from '../src/parser';\nimport { newState, type States } from '../src/scheduler';\n\nconst DECK = '# title\\nA :: 1\\nB :: 2\\n\\nC :: 3';\n\nfunction setup() {\n  const { cards } = parseDeck(DECK);\n  return { cards, b: cards.find((c) => c.front === 'B')! };\n}\n\ndescribe('editCardText', () => {\n  it('replaces only the target line', () => {\n    const { cards, b } = setup();\n    const r = editCardText(DECK, b, ' New front ', 'New back', cards);\n    expect(r.ok).toBe(true);\n    if (!r.ok) return;\n    expect(r.text.split('\\n')).toEqual(['# title', 'A :: 1', 'New front :: New back', '', 'C :: 3']);\n  });\n\n  it('returns the card the parser gives for the new line', () => {\n    const { cards, b } = setup();\n    const r = editCardText(DECK, b, 'X', 'Y', cards);\n    if (!r.ok) throw new Error('expected ok');\n    const parsed = parseDeck(r.text).cards.find((c) => c.front === 'X')!;\n    expect(r.card).toEqual(parsed);\n    expect(r.card.line).toBe(b.line);\n  });\n\n  it('reports each error', () => {\n    const { cards, b } = setup();\n    const err = (text: string, f: string, k: string) => {\n      const r = editCardText(text, b, f, k, cards);\n      return r.ok ? 'ok' : r.error;\n    };\n    expect(err(DECK, ' ', 'x')).toBe('Both sides need text.');\n    expect(err(DECK, 'a::b', 'x')).toBe('The front cannot contain \"::\".');\n    expect(err(DECK, 'a\\nb', 'x')).toBe('A card must fit on one line.');\n    expect(err(DECK, 'A', '1')).toBe('Another card already has this text.');\n    expect(err(DECK.replace('B :: 2', 'Z :: 9'), 'q', 'r')).toBe('This card is no longer in the saved deck.');\n  });\n\n  it('accepts :: in the back', () => {\n    const { cards, b } = setup();\n    const r = editCardText(DECK, b, 'F', 'x :: y', cards);\n    if (!r.ok) throw new Error('expected ok');\n    const parsed = parseDeck(r.text).cards.find((c) => c.front === 'F')!;\n    expect(parsed.back).toBe('x :: y');\n    expect(parsed.id).toBe(r.card.id);\n  });\n\n  it('keeps everything when unchanged after trimming', () => {\n    const { cards, b } = setup();\n    const r = editCardText(DECK, b, ' B ', ' 2 ', cards);\n    expect(r).toEqual({ ok: true, text: DECK, card: b });\n  });\n});\n\ndescribe('moveState', () => {\n  const s1 = newState('2026-01-01');\n  const s2 = newState('2026-01-02');\n\n  it('moves the state without touching others or the input', () => {\n    const input: States = { a: s1, b: s2 };\n    const out = moveState(input, 'a', 'c');\n    expect(out).toEqual({ b: s2, c: s1 });\n    expect(input).toEqual({ a: s1, b: s2 });\n  });\n\n  it('returns an equal map when fromId is missing', () => {\n    const input: States = { b: s2 };\n    expect(moveState(input, 'a', 'c')).toEqual({ b: s2 });\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/tests/edit.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/tests/ui-edit.test.ts", "content": "// @vitest-environment jsdom\nimport { beforeEach, describe, expect, it, vi } from 'vitest';\nimport html from '../index.html?raw';\n\nconst body = /<body[^>]*>([\\s\\S]*)<\\/body>/.exec(html)![1].replace(/<script[\\s\\S]*?<\\/script>/g, '');\n\nlet dispose: (() => void) | undefined;\n\nasync function boot(): Promise<void> {\n  dispose?.();\n  document.body.innerHTML = body;\n  vi.resetModules();\n  const app = await import('../src/app');\n  dispose = app.init();\n}\n\nconst $ = (id: string) => document.getElementById(id)!;\nconst click = (id: string) => $(id).click();\nconst key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));\nconst input = (id: string) => $(id) as HTMLInputElement;\nconst submit = () => $('edit-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));\n\nbeforeEach(() => {\n  localStorage.clear();\n});\n\nasync function started(): Promise<void> {\n  await boot();\n  click('load');\n  click('start');\n}\n\ndescribe('edit during review', () => {\n  it('edits the back of an unrevealed card', async () => {\n    await started();\n    key(' ');\n    key('3');\n    click('edit');\n    input('edit-back').value = 'Tokyo!';\n    submit();\n    expect($('edit-form').hidden).toBe(true);\n    expect($('answer').hidden).toBe(true);\n    key(' ');\n    expect($('answer').textContent).toBe('Tokyo!');\n    expect((input('deck-text') as unknown as HTMLTextAreaElement).value).toContain('Japan :: Tokyo!');\n    expect(localStorage.getItem('fc.deckText')).toContain('Japan :: Tokyo!');\n  });\n\n  it('keeps the schedule after an edit', async () => {\n    await started();\n    const first = $('front').textContent;\n    key(' ');\n    key('1');\n    const oldIds = Object.keys(JSON.parse(localStorage.getItem('fc.states')!));\n    for (let i = 0; i < 9; i++) {\n      key(' ');\n      key('3');\n    }\n    expect($('front').textContent).toBe(first);\n    key('e');\n    input('edit-front').value = first + ' (fixed)';\n    submit();\n    key(' ');\n    key('3');\n    expect($('complete').hidden).toBe(false);\n    const ids = Object.keys(JSON.parse(localStorage.getItem('fc.states')!));\n    expect(ids).not.toContain(oldIds[0]);\n    expect(ids).toHaveLength(10);\n    click('done');\n    expect($('summary').textContent).toContain('0 due today');\n  });\n\n  it('ignores shortcuts while the form is open', async () => {\n    await started();\n    key('e');\n    const before = $('remaining').textContent;\n    key(' ');\n    key('3');\n    key('u');\n    expect($('answer').hidden).toBe(true);\n    expect($('remaining').textContent).toBe(before);\n    expect($('edit-form').hidden).toBe(false);\n  });\n\n  it('cancels with Escape', async () => {\n    await started();\n    const front = $('front').textContent;\n    const saved = localStorage.getItem('fc.deckText');\n    key('e');\n    input('edit-front').value = 'changed';\n    key('Escape');\n    expect($('edit-form').hidden).toBe(true);\n    expect($('front').textContent).toBe(front);\n    expect(localStorage.getItem('fc.deckText')).toBe(saved);\n  });\n\n  it('shows an error for a duplicate card', async () => {\n    await started();\n    click('edit');\n    input('edit-front').value = 'Japan';\n    input('edit-back').value = 'Tokyo';\n    submit();\n    expect($('edit-error').textContent).toBe('Another card already has this text.');\n    expect($('edit-form').hidden).toBe(false);\n  });\n\n  it('disables Undo after an edit', async () => {\n    await started();\n    key(' ');\n    key('3');\n    expect(($('undo') as HTMLButtonElement).disabled).toBe(false);\n    click('edit');\n    input('edit-back').value = 'something else';\n    submit();\n    expect(($('undo') as HTMLButtonElement).disabled).toBe(true);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-09/tests/ui-edit.test.ts (file state is current in your context — no need to Read it back)
+
+[assistant] API Error: Your computer went to sleep mid-response. The response above may be incomplete.
+
+[assistant] API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)
+
+=== session end · success · turns 19
+API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)
