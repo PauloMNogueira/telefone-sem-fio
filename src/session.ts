@@ -54,3 +54,10 @@ export function gradeCurrent(
 export function hide(session: Session): Session {
   return session.revealed ? { ...session, revealed: false } : session;
 }
+
+/** Returns a new session in which every queue entry of `oldId` is the given card. */
+export function replaceCard(session: Session, oldId: string, card: Card): Session {
+  const requeued = new Set(session.requeued);
+  if (requeued.delete(oldId)) requeued.add(card.id);
+  return { ...session, queue: session.queue.map((c) => (c.id === oldId ? card : c)), requeued };
+}

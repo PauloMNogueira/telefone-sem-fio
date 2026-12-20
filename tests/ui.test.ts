@@ -400,3 +400,96 @@ describe('ui', () => {
     });
   });
 });
+
+describe('edit', () => {
+  const input = (id: string) => $(id) as HTMLInputElement;
+  async function started(): Promise<void> {
+    await boot();
+    click('load');
+    click('start');
+  }
+
+  it('edits the back of a card and saves the deck', async () => {
+    await started();
+    key(' ');
+    key('3');
+    click('edit');
+    input('edit-back').value = 'Nippon';
+    ($('edit-form') as HTMLFormElement).requestSubmit();
+    expect($('edit-form').hidden).toBe(true);
+    expect($('answer').hidden).toBe(true);
+    key(' ');
+    expect($('answer').textContent).toBe('Nippon');
+    expect(($('deck-text') as HTMLTextAreaElement).value).toContain('Japan :: Nippon');
+    expect(localStorage.getItem('fc.deckText')).toContain('Japan :: Nippon');
+  });
+
+  it('keeps the schedule across an edit', async () => {
+    await started();
+    const first = $('front').textContent!;
+    key(' ');
+    key('1');
+    for (let i = 0; i < 9; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('front').textContent).toBe(first);
+    const before = Object.keys(JSON.parse(localStorage.getItem('fc.states')!));
+    key('e');
+    input('edit-back').value = 'changed';
+    click('edit-save');
+    key(' ');
+    key('3');
+    expect($('complete').hidden).toBe(false);
+    const after = Object.keys(JSON.parse(localStorage.getItem('fc.states')!));
+    expect(after.length).toBe(10);
+    expect(after.filter((k) => !before.includes(k)).length).toBe(1);
+    click('done');
+    expect($('summary').textContent).toContain('0 due today');
+  });
+
+  it('ignores shortcuts while the form is open', async () => {
+    await started();
+    const remaining = $('remaining').textContent;
+    key('e');
+    key(' ');
+    key('3');
+    key('u');
+    expect($('answer').hidden).toBe(true);
+    expect($('remaining').textContent).toBe(remaining);
+    expect($('edit-form').hidden).toBe(false);
+  });
+
+  it('cancels with Escape', async () => {
+    await started();
+    const before = localStorage.getItem('fc.deckText');
+    const text = $('front').textContent;
+    key('e');
+    input('edit-front').value = 'zzz';
+    key('Escape');
+    expect($('edit-form').hidden).toBe(true);
+    expect($('front').textContent).toBe(text);
+    expect(localStorage.getItem('fc.deckText')).toBe(before);
+  });
+
+  it('shows an error for a duplicate card', async () => {
+    await started();
+    key('e');
+    input('edit-front').value = 'Japan';
+    input('edit-back').value = 'Tokyo';
+    click('edit-save');
+    expect($('edit-error').textContent).toBe('Another card already has this text.');
+    expect($('edit-form').hidden).toBe(false);
+  });
+
+  it('disables Undo after a successful edit', async () => {
+    await started();
+    key(' ');
+    key('3');
+    expect(($('undo') as HTMLButtonElement).disabled).toBe(false);
+    key('e');
+    input('edit-back').value = 'other';
+    click('edit-save');
+    expect(($('undo') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
