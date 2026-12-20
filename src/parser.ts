@@ -23,6 +23,11 @@ function hash(input: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/** The id of a card with this (already trimmed) front and back. */
+export function cardId(front: string, back: string): string {
+  return hash(`${front}\u0000${back}`);
+}
+
 export function parseDeck(text: string): { cards: Card[]; errors: ParseError[] } {
   const cards: Card[] = [];
   const errors: ParseError[] = [];
@@ -47,7 +52,7 @@ export function parseDeck(text: string): { cards: Card[]; errors: ParseError[] }
       return;
     }
 
-    const id = hash(`${front}\u0000${back}`);
+    const id = cardId(front, back);
     const firstLine = lineById.get(id);
     if (firstLine !== undefined) {
       errors.push({ line, message: `Duplicate of the card on line ${firstLine}` });

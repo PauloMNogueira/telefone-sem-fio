@@ -1,3 +1,4 @@
+import { editCardText, moveState } from './edit';
 import { parseDeck, type Card, type ParseError } from './parser';
 import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
 import {
@@ -19,6 +20,7 @@ import {
   hide,
   isRevealed,
   remaining,
+  replaceCard,
   reveal as revealSession,
   type Session,
 } from './session';
@@ -64,6 +66,12 @@ export function init(): () => void {
   const nextReviewText = element('next-review');
   const doneButton = element<HTMLButtonElement>('done');
   const undoButton = element<HTMLButtonElement>('undo');
+  const editButton = element<HTMLButtonElement>('edit');
+  const editForm = element<HTMLFormElement>('edit-form');
+  const editFront = element<HTMLInputElement>('edit-front');
+  const editBack = element<HTMLInputElement>('edit-back');
+  const editError = element('edit-error');
+  const editCancel = element<HTMLButtonElement>('edit-cancel');
 
   let states: States = loadStates();
   let cards: Card[] = [];
@@ -133,6 +141,7 @@ export function init(): () => void {
   }
 
   function renderCard(): void {
+    closeEditor();
     undoButton.disabled = history.length === 0;
     const card = current(session);
     cardPanel.hidden = !card;
@@ -173,6 +182,52 @@ export function init(): () => void {
       const span = button.querySelector('.interval');
       if (span) span.textContent = formatInterval(previews[button.dataset.grade as Grade]);
     }
+  }
+
+  function closeEditor(): void {
+    editForm.hidden = true;
+    editError.textContent = '';
+    editButton.hidden = false;
+  }
+
+  function openEditor(): void {
+    const card = current(session);
+    if (!card || !editForm.hidden) return;
+    editFront.value = card.front;
+    editBack.value = card.back;
+    editError.textContent = '';
+    editForm.hidden = false;
+    editButton.hidden = true;
+    editFront.focus();
+  }
+
+  function cancelEditor(): void {
+    closeEditor();
+    if (isRevealed(session)) gradeButtons.querySelector<HTMLButtonElement>('button')?.focus();
+    else showButton.focus();
+  }
+
+  function saveEdit(): void {
+    const card = current(session);
+    if (!card) return;
+    const result = editCardText(loadedText ?? '', card, editFront.value, editBack.value, cards);
+    if (!result.ok) {
+      editError.textContent = result.error;
+      return;
+    }
+    if (result.card.id !== card.id) {
+      saveDeckText(result.text);
+      deckText.value = result.text;
+      loadDeck(result.text);
+      states = moveState(states, card.id, result.card.id);
+      saveStates(states);
+      session = replaceCard(session, card.id, result.card);
+      history.length = 0;
+      undoButton.disabled = true;
+      front.textContent = result.card.front;
+      if (isRevealed(session)) answer.textContent = result.card.back;
+    }
+    cancelEditor();
   }
 
   function grade(value: Grade): void {
@@ -251,6 +306,12 @@ export function init(): () => void {
     if (file) void importBackup(file);
   });
   undoButton.addEventListener('click', undo);
+  editButton.addEventListener('click', openEditor);
+  editCancel.addEventListener('click', cancelEditor);
+  editForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveEdit();
+  });
   deckText.addEventListener('input', () => {
     if (loadedText !== null) renderSummary();
   });
@@ -266,6 +327,10 @@ export function init(): () => void {
 
   const onKeydown = (event: KeyboardEvent): void => {
     if (reviewView.hidden) return;
+    if (!editForm.hidden) {
+      if (event.key === 'Escape') cancelEditor();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
 
     if (event.key === 'u' || event.key === 'U') {
@@ -273,6 +338,12 @@ export function init(): () => void {
       return;
     }
     if (!completePanel.hidden) return;
+
+    if (event.key === 'e' || event.key === 'E') {
+      event.preventDefault();
+      if (!event.repeat) openEditor();
+      return;
+    }
 
     if (event.key === ' ') {
       // Stops the page from scrolling and a focused button from also being clicked.

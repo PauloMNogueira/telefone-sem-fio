@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, current, gradeCurrent, hide, isRevealed, remaining, reveal } from '../src/session';
+import { createSession, current, gradeCurrent, hide, isRevealed, remaining, replaceCard, reveal } from '../src/session';
 import type { Card } from '../src/parser';
 
 const card = (n: string): Card => ({ id: n, front: `f${n}`, back: `b${n}` }) as Card;
@@ -53,5 +53,27 @@ describe('session', () => {
     expect(hidden.queue).toEqual(revealed.queue);
     const plain = createSession([A]);
     expect(hide(plain)).toBe(plain);
+  });
+});
+
+describe('replaceCard', () => {
+  it('replaces every queue entry and the requeued id', () => {
+    const s1 = reveal(createSession([A, B]));
+    const { session } = gradeCurrent(s1, 'again', {}, TODAY);
+    expect(session.queue).toEqual([B, A]);
+    const A2 = card('a2');
+    const s2 = replaceCard({ ...session, revealed: true }, 'a', A2);
+    expect(s2.queue).toEqual([B, A2]);
+    expect(s2.requeued.has('a')).toBe(false);
+    expect(s2.requeued.has('a2')).toBe(true);
+    expect(s2.revealed).toBe(true);
+    expect(session.queue).toEqual([B, A]);
+    expect(session.requeued.has('a')).toBe(true);
+  });
+
+  it('replaces both entries of a card queued twice', () => {
+    const A2 = card('a2');
+    const s = replaceCard({ queue: [A, B, A], requeued: new Set(['a']), revealed: false }, 'a', A2);
+    expect(s.queue).toEqual([A2, B, A2]);
   });
 });
