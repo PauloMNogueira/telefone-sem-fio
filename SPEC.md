@@ -2,137 +2,138 @@
 
 ## Day
 
-Spec for Day 11 of 30.
+Spec for Day 12 of 30.
 
 ## Goal
 
-Let the learner see their schedule, card by card.
+Let the learner fix any card from the deck view without losing its schedule.
 
-The app now schedules, previews, undoes and edits, but the schedule itself cannot be seen. The deck summary gives totals (`10 cards, 3 due today…`) and the next review day, and that is all. A learner cannot answer simple questions such as "when will I see *Peru* again?", "which cards have I never reviewed?" or "which cards are overdue?". The only way to find out is to export a backup and read JSON keyed by hashes.
-
-Today we add a read-only **card list** to the deck view: one row per loaded card, in deck order, showing its line, front, back, when it is next due, and its current interval. It is a plain collapsible table. Nothing in it can be clicked to change data. That keeps today small and safe, and it makes the schedule visible.
+Today a card's text can be corrected in place (schedule kept) only with **Edit** during a review, so only when the card happens to be due. A card due in two months with a typo has two bad options: wait two months, or edit the line in the textarea, which makes it a new card and silently drops its schedule (the old state becomes an orphan). The Day 11 **Cards** list now shows every loaded card. Today each row gets an **Edit** button that opens a small form and saves through the same pure functions the review editor already uses (`editCardText`, `moveState`). No new scheduling logic, no new storage, no new data format.
 
 ## Context
 
-State at the end of Day 10 (implemented by Phyllis):
+State at the end of Day 11 (implemented by Andy):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (103 tests, 8 files) and `npm run build` pass. I ran both.
-- `src/parser.ts`: `Card { id, front, back, line }`, where `line` is 1-based. `parseDeck(text)` returns `{ cards, errors }`, with cards in deck order.
-- `src/scheduler.ts`: `CardState { repetitions, easiness, interval, due }` (`due` is `"YYYY-MM-DD"`), `States = Record<string, CardState>`, `addDays`, `daysBetween(from, to)`, `todayString(date)`, `formatInterval(days)` (`5d`, `2mo`, `1.5y`).
-- `src/today.ts`: `selectToday`, `nextReview`, `formatNextReview`, and a private `plural(n, word)` helper. `src/app.ts` has its own `plural`.
-- `src/app.ts`: module state `cards`, `states`, `session`, `loadedText`, `history`. `loadDeck(text)` parses, renders errors and calls `renderSummary()`. `renderSummary()` is also called after returning from a review (`showDeckView`), after changing **New cards per day**, while typing in the textarea, and by `loadDeck` after an import or an in-review Edit. So anything rendered from `renderSummary()` stays current.
-- States whose id is not in the deck are ignored everywhere. Keep it so.
-- The sandbox cannot open a local port. Rely on the jsdom tests in `tests/ui.test.ts` (`boot()`, `click()`, `key()`, `$()` helpers).
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (115 tests, 9 files) and `npm run build` pass. I ran both.
+- `src/parser.ts`: `Card { id, front, back, line }` (1-based line), `parseDeck`, `cardId(front, back)`.
+- `src/edit.ts` (pure):
+  - `editCardText(deckText, card, front, back, cards)` returns `{ ok: true, text, card }` or `{ ok: false, error }`. It trims both sides and checks, in order: `Both sides need text.`, `The front cannot contain "::".`, `A card must fit on one line.`, `Another card already has this text.`, `This card is no longer in the saved deck.` If the text is unchanged it returns the original `text` and the same `card` (same id).
+  - `moveState(states, fromId, toId)` returns a new `States` with the schedule moved (or the same object if there is nothing to move).
+- `src/overview.ts` (pure): `describeCards(cards, states, today)` returns `CardRow { id, line, front, back, next, interval }[]` in deck order.
+- `src/app.ts`, inside `init()`:
+  - Module state: `cards`, `states`, `session`, `loadedText`, `history`, `importNote`.
+  - `renderSummary()` ends by calling `renderCardList()`, which sets `#card-list` hidden when `cards` is empty, writes `Cards (N)` into its `<summary>`, and replaces the children of `#card-rows` with one `<tr>` of five `<td>` per card (`textContent` only).
+  - "Dirty" means `loadedText !== null && deckText.value !== loadedText`. `renderSummary()` runs on every `input` event of the textarea while a deck is loaded, so anything rendered there tracks the dirty state live. **Start review** is disabled while dirty.
+  - `loadDeck(text)` parses, sets `cards` and `loadedText`, renders errors and calls `renderSummary()`. It is called by Load, by Import, by the in-review `saveEdit()`, and at boot when a deck is saved.
+  - The in-review `saveEdit()` does, on a changed save: `saveDeckText`, set `deckText.value`, `loadDeck`, `moveState` + `saveStates`, `replaceCard` in the session, clear Undo. Note it calls `loadDeck` **before** moving the state; that is invisible in the review view but would be wrong for the deck view (see Requirement 2).
+  - The document `keydown` handler returns immediately while `#review-view` is hidden, so it does not interfere with anything in the deck view.
+- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()` and an `input(id)` helper used by the edit tests. The `card list` describe block has `rows()` and `cells(tr)` helpers.
+- The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure function, new file `src/overview.ts`
+### 1. Markup (`index.html`)
 
-No reference to `window`, `document` or `localStorage`. Inputs are never mutated.
+Inside `#card-list`:
 
-```ts
-export interface CardRow {
-  id: string;
-  line: number;
-  front: string;
-  back: string;
-  next: string;      // see rules below
-  interval: string;  // see rules below
-}
-export function describeCards(cards: Card[], states: States, today: string): CardRow[];
-```
-
-- One row per card, in the order of `cards` (deck order). `id`, `line`, `front`, `back` are copied from the card.
-- `next`, with `state = states[card.id]`:
-  - no state → `New`
-  - `state.due === today` → `Today`
-  - `state.due < today` → `Today (N days late)`, where `N = daysBetween(state.due, today)`; singular `1 day late`.
-  - `state.due === addDays(today, 1)` → `Tomorrow`
-  - otherwise → `In N days (YYYY-MM-DD)`, where `N = daysBetween(today, state.due)` and the date is `state.due`.
-- `interval`: `formatInterval(state.interval)` when there is a state, otherwise `—` (U+2014 em dash).
-- A card that is new but held back by the daily new-card limit is still `New`. Do not add a separate label.
-
-### 2. UI
-
-In `index.html`, inside `#deck-view`, after `#errors`:
+- Add a sixth header cell at the end of the header row: `<th scope="col"><span class="visually-hidden">Actions</span></th>`.
+- After the `</table>`, still inside the `<details>`, add:
 
 ```html
-<details id="card-list" hidden>
-  <summary>Cards</summary>
-  <table>
-    <thead>
-      <tr><th scope="col">Line</th><th scope="col">Front</th><th scope="col">Back</th><th scope="col">Next</th><th scope="col">Interval</th></tr>
-    </thead>
-    <tbody id="card-rows"></tbody>
-  </table>
-</details>
+<form id="list-edit-form" hidden>
+  <p id="list-edit-title"></p>
+  <label for="list-edit-front">Front</label>
+  <input type="text" id="list-edit-front" autocomplete="off" />
+  <label for="list-edit-back">Back</label>
+  <input type="text" id="list-edit-back" autocomplete="off" />
+  <div class="actions">
+    <button type="submit" id="list-edit-save">Save</button>
+    <button type="button" id="list-edit-cancel">Cancel</button>
+  </div>
+  <p id="list-edit-error" role="alert"></p>
+</form>
 ```
 
-- The `<details>` starts closed. Use the element's native open/close; no JavaScript toggle, no extra button.
-- In `app.ts`, render the rows from `renderSummary()` (or a function it calls) with `describeCards(cards, states, todayString(new Date()))`. Each row is a `<tr>` with five `<td>` in the column order above. Build cells with `textContent`, never `innerHTML` (card text is user input).
-- `#card-list` is `hidden` while `cards` is empty (before the first Load, or when the loaded deck has no valid card), visible otherwise. Its open/closed state must survive re-renders (do not recreate the `<details>` element; only replace the rows in `#card-rows`).
-- The `<summary>` text reads `Cards (N)` where N is the number of loaded cards, e.g. `Cards (10)`.
-- The list shows the **loaded** deck, like the summary does. Unsaved textarea changes do not appear in it until Load.
-- Minimal CSS in `src/style.css`: the table takes the full width, collapses borders, aligns text left, has small cell padding, and long text wraps (`overflow-wrap: anywhere`). Line and Interval may be narrow. No other visual changes.
+Do not change the review view's edit form or its ids.
 
-### 3. Tests
+### 2. Behaviour (`src/app.ts`)
 
-In a new `tests/overview.test.ts`, with a fixed `today` such as `2026-03-10`:
+- **Row button.** `renderCardList()` appends a sixth `<td>` to each row containing `<button type="button" class="row-edit">Edit</button>`, created with `createElement` (never `innerHTML`). The button is `disabled` while the deck is dirty, enabled otherwise. Give it an accessible name that identifies the card: `aria-label="Edit line N"` where N is the card's line.
+- **Open.** Clicking a row's Edit button opens the form for that card: remember the card (by id), set `#list-edit-title` to `Editing line N`, fill `#list-edit-front` / `#list-edit-back` with the card's front and back, clear `#list-edit-error`, unhide the form and focus `#list-edit-front`. Clicking another row's Edit while the form is open switches the form to that card.
+- **Save** (form `submit`, so Enter in an input also saves; call `preventDefault`):
+  1. If the deck is dirty, show `The deck has unsaved changes: press Load first.` in `#list-edit-error`, keep the form open, change nothing.
+  2. If the remembered card is no longer in `cards` (by id), show `This card is no longer in the saved deck.`, keep the form open, change nothing.
+  3. Call `editCardText(loadedText ?? '', card, front, back, cards)`. On `ok: false`, show its `error`, keep the form open, change nothing.
+  4. On `ok: true` with the same id: close the form. Nothing is saved.
+  5. On `ok: true` with a new id, in **this order**: `states = moveState(states, card.id, result.card.id)`, `saveStates(states)`, `saveDeckText(result.text)`, `deckText.value = result.text`, `loadDeck(result.text)`. Moving the state before `loadDeck` matters: `loadDeck` re-renders the list, and the edited row must show the kept schedule, not `New`. Then the form is closed (see next point).
+- **Close.** Closing hides the form, clears `#list-edit-error` and forgets the remembered card. The form closes on: Cancel; a successful save; `Escape` pressed while focus is inside the form (a `keydown` listener on the form; the document handler already ignores the deck view); and **every call to `loadDeck`** (Load, Import, an in-review Edit, a list save), because the remembered card may no longer match the loaded deck.
+- The form does not close merely because the list re-renders (for example while typing in the textarea or after changing **New cards per day**). The `<details>` open state must still survive all re-renders, as on Day 11.
+- Do not change `saveEdit()` (the in-review editor), the keyboard handler, scheduling, storage or the session. Do not touch `history`/Undo: Undo only exists inside a review session and is already cleared when returning to the deck view.
 
-1. A card with no state gives `next: 'New'` and `interval: '—'`.
-2. `due === today` gives `Today`.
-3. Due one day earlier gives `Today (1 day late)`; three days earlier gives `Today (3 days late)`.
-4. Due tomorrow gives `Tomorrow`.
-5. Due in 15 days gives `In 15 days (2026-03-25)`, and an interval of 15 gives `15d`; an interval of 60 gives `2mo`.
-6. Rows follow the order of `cards`, carry `line`, `front`, `back`, `id`, and states for ids not in `cards` produce no row.
-7. Inputs are not mutated (compare with a deep copy).
+### 3. CSS (`src/style.css`)
 
-In `tests/ui.test.ts`:
+- Add a `.visually-hidden` utility (the usual clip/1px pattern) so the Actions header is announced but not shown.
+- The Edit cell is narrow like Line and Interval (`width: 1%; white-space: nowrap`). The existing `:last-child` rule currently targets the Interval column; adjust the selectors so Line, Interval and the new Edit column are narrow, and Front/Back take the remaining width.
+- Row buttons may use a smaller padding (for example `0.15rem 0.5rem`) so rows stay compact. `#list-edit-form` labels and inputs stack vertically and inputs take the full width. No other visual changes.
 
-8. Before Load (fresh `localStorage`), `#card-list` is hidden. After loading the sample deck it is visible, its `<summary>` reads `Cards (10)`, `#card-rows` has 10 rows, and the first row's cells are `2`, `France`, `Paris`, `New`, `—` (the sample deck's first card is on line 2).
-9. After a full session graded Good and **Return to deck**, every row's Next cell reads `Tomorrow` and every Interval cell reads `1d`.
-10. Open state survives a re-render: set `($('card-list') as HTMLDetailsElement).open = true`, change **New cards per day** (dispatch `change`), and check it is still open and still has 10 rows.
-11. Card text is rendered as text: load a deck whose card is `<b>x</b> :: y`; the Front cell's `textContent` is `<b>x</b>` and the row contains no `<b>` element.
-12. Unsaved edits do not change the list: after loading, type an extra valid line into `#deck-text` and dispatch `input`; the list still has 10 rows.
+### 4. Tests
 
-All existing tests must keep passing with no change to their expected values.
+Existing tests keep their expected values, with one allowed exception: the Day 11 `card list` tests that compare a row's cells may be adjusted **only** to ignore the new sixth cell (for example, compare `cells(tr).slice(0, 5)`, or make `cells` read the first five `<td>`). Their expected strings stay the same.
 
-### 4. README.md
+New tests in `tests/ui.test.ts` (a new `describe('card list edit', …)` block is fine):
 
-In the Run section (or a short new paragraph after it), say in one or two sentences that the deck view has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Describe only what exists. Keep the links at the bottom.
+1. After Load, every row has a sixth cell with an enabled `button.row-edit` whose text is `Edit` and whose `aria-label` is `Edit line N` (first row: `Edit line 2`).
+2. Clicking the first row's Edit shows `#list-edit-form`, `#list-edit-title` reads `Editing line 2`, the inputs hold `France` and `Paris`, and `document.activeElement` is `#list-edit-front`.
+3. Changing the back to `Paris, FR` and submitting (`requestSubmit()`) hides the form; the first row's Back cell reads `Paris, FR`; `#deck-text` contains the line `France :: Paris, FR`; and `localStorage` `fc.deckText` holds the same text.
+4. **Schedule kept:** load the sample deck, complete a full session with Good, Return to deck, edit the first card's back from the list and save. The first row still reads `Tomorrow` / `1d` (not `New` / `—`), the summary still says `0 due today`, and the saved states (`fc.states`) contain exactly 10 entries.
+5. Errors keep the form open and change nothing: an empty front shows `Both sides need text.`; changing the first card to `Japan` / `Tokyo` shows `Another card already has this text.`; in both cases `#deck-text` and `fc.deckText` are unchanged.
+6. Unchanged save: open the first row, submit without changes; the form closes and `fc.deckText` is unchanged.
+7. Dirty deck: after Load, type an extra line into `#deck-text` and dispatch `input`; every `button.row-edit` is disabled. Restoring the original text (and dispatching `input`) enables them again.
+8. Dirty while the form is open: open the first row, then make the textarea dirty (dispatch `input`), then submit: `#list-edit-error` reads `The deck has unsaved changes: press Load first.`, the form is still open, and `fc.deckText` is unchanged.
+9. Cancel and Escape: Cancel hides the form; reopening and dispatching `keydown` `Escape` on `#list-edit-front` (with `bubbles: true`) hides it too.
+10. Load closes the form: open the first row, click Load; the form is hidden.
+11. Re-render keeps the form: open the first row, change **New cards per day** (dispatch `change`); the form is still open with the same title and input values.
+12. Card text stays text: load `<b>x</b> :: y`, open the row; `#list-edit-front`'s `value` is `<b>x</b>` and the title is `Editing line 1`.
 
-### 5. DEVIATIONS.md
+All tests must pass with `npm test`.
+
+### 5. README.md
+
+Update the sentence about the **Cards** list: it is no longer read-only. Say in one or two sentences that each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review, and that it is disabled while the deck has unsaved changes. Also update the Card format bullet that mentions **Edit** (or `E`) during a review so it mentions the list too. Describe only what exists. Keep the links at the bottom.
+
+### 6. DEVIATIONS.md
 
 As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 103 tests; no existing test's expected values changed.
+1. `npm test` passes with more than 115 tests; no existing expected values changed, apart from the allowed sixth-cell adjustment in the Day 11 card-list tests.
 2. `npm run build` succeeds with no TypeScript errors.
-3. After Load, the deck view has a closed `Cards (N)` list with exactly one row per loaded card, in deck order, with the Next and Interval values defined in Requirement 1.
-4. The list updates after a review session, after an import and after an in-review Edit, without the `<details>` losing its open state.
-5. No card text is inserted with `innerHTML`.
-6. `src/overview.ts`, `src/edit.ts`, `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts` and `src/parser.ts` contain no reference to `window`, `document` or `localStorage`.
-7. Ids, `CardState`, storage keys, the backup format, scheduling and `package.json` dependencies are unchanged.
+3. Editing a scheduled card from the list rewrites its deck line, persists the deck text, and keeps its schedule (the row shows the same Next and Interval before and after; no new orphaned state is created).
+4. Edit buttons are disabled while the textarea has unsaved changes, and a save attempted while dirty changes nothing.
+5. The list form closes on every `loadDeck` call, on Cancel, on Escape and on a successful save, and survives other re-renders.
+6. No card text is inserted with `innerHTML`.
+7. `src/overview.ts`, `src/edit.ts`, `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts` and `src/parser.ts` are unchanged and still contain no reference to `window`, `document` or `localStorage`.
+8. Ids, `CardState`, storage keys, the backup format, scheduling and `package.json` dependencies are unchanged.
 
 ## Out of scope
 
-- Any action from the list: editing, deleting, suspending, resetting or reviewing a card from a row.
+- Deleting, adding, suspending, resetting or reviewing a card from the list.
 - Sorting, filtering, searching or paging the list.
-- Showing orphaned states (schedules whose card is no longer in the deck) or cleaning them up.
-- Showing `easiness` or `repetitions`, review history, charts or statistics.
-- Any change to the review screen, scheduling, `selectToday`, `nextReview`, the backup format or the daily new-card counter.
-- Refactoring the two `plural` helpers or any other existing code beyond what the list needs.
+- Showing or cleaning up orphaned states.
+- Changing the in-review editor (`saveEdit`, `#edit-form`), or refactoring it to share code with the list editor. Some duplication between the two save paths is accepted today.
+- Multi-line cards, new card syntax, or any parser change.
+- Any change to scheduling, `selectToday`, `nextReview`, the backup format, the daily new-card counter or Undo.
 
 ## Response to deviations
 
-Phyllis wrote "None." I agree. I checked the work against the Day 9 spec and found no unlisted deviations:
+Andy wrote "None." I agree. I checked the work against the Day 11 spec:
 
-- `editCardText` checks errors in the specified order with the exact messages, verifies the target line by parsing it alone, returns the original text for an unchanged save, and gets the id from an exported `cardId` in `parser.ts`, so ids are still computed in one place.
-- `moveState` and `replaceCard` are pure and behave as specified (every queue entry is replaced, `requeued` is renamed, `revealed` is kept).
-- In `app.ts`, the keydown handler returns early while the form is open (Escape closes it), `E` ignores modifiers and `repeat` and calls `preventDefault`, and a changed save persists the deck text, moves the state, replaces the card in the session and clears Undo.
-- All 13 required tests exist. 103 tests pass and the build succeeds; I ran both.
+- `src/overview.ts` is pure and implements every `next` rule exactly (`New`, `Today`, `Today (N day(s) late)`, `Tomorrow`, `In N days (YYYY-MM-DD)`) and the em dash for missing intervals.
+- `renderCardList()` is called from `renderSummary()`, never recreates the `<details>`, writes `Cards (N)`, hides the list when there are no cards, and builds every cell with `textContent`.
+- The CSS does what was asked and nothing else.
+- All 12 required tests exist (the "late" cases share one test, which is fine). 115 tests pass and the build succeeds; I ran both. README describes the list accurately.
 
-A small note, not a deviation: `saveEdit` updates the card's text in place instead of calling `renderCard()`, which keeps the revealed state. That is why it has to set `undoButton.disabled = true` itself. It is correct as written.
+A small observation, not a deviation: there is no UI test for the list updating after an Import or an in-review Edit (acceptance criterion 4). The code path is the same `loadDeck → renderSummary → renderCardList` chain that the tested paths use, so I accept it. Today's test 4 covers the schedule-kept path from the list.
 
-— Raj, Architect, Day 10
+— Carla, Architect, Day 11

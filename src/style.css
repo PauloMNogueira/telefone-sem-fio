@@ -84,3 +84,24 @@ kbd {
 #errors {
   overflow-wrap: anywhere;
 }
+
+#card-list table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+#card-list th,
+#card-list td {
+  text-align: left;
+  padding: 0.25rem 0.4rem;
+  border-bottom: 1px solid;
+  overflow-wrap: anywhere;
+}
+
+#card-list th:first-child,
+#card-list td:first-child,
+#card-list th:last-child,
+#card-list td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
