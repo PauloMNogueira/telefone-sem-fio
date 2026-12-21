@@ -493,3 +493,56 @@ describe('edit', () => {
     expect(($('undo') as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('card list', () => {
+  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+  const cells = (tr: Element) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent);
+
+  it('is hidden before Load and lists the loaded deck after', async () => {
+    await boot();
+    expect($('card-list').hidden).toBe(true);
+    click('load');
+    expect($('card-list').hidden).toBe(false);
+    expect($('card-list').querySelector('summary')!.textContent).toBe('Cards (10)');
+    expect(rows()).toHaveLength(10);
+    expect(cells(rows()[0])).toEqual(['2', 'France', 'Paris', 'New', '—']);
+  });
+
+  it('shows Tomorrow and 1d after a session', async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    click('done');
+    for (const tr of rows()) expect(cells(tr).slice(3)).toEqual(['Tomorrow', '1d']);
+  });
+
+  it('keeps open state across re-renders', async () => {
+    await boot();
+    click('load');
+    ($('card-list') as HTMLDetailsElement).open = true;
+    $('new-per-day').dispatchEvent(new Event('change'));
+    expect(($('card-list') as HTMLDetailsElement).open).toBe(true);
+    expect(rows()).toHaveLength(10);
+  });
+
+  it('renders card text as text', async () => {
+    await boot();
+    ($('deck-text') as HTMLTextAreaElement).value = '<b>x</b> :: y';
+    click('load');
+    expect(cells(rows()[0])[1]).toBe('<b>x</b>');
+    expect(rows()[0].querySelector('b')).toBeNull();
+  });
+
+  it('ignores unsaved edits', async () => {
+    await boot();
+    click('load');
+    const ta = $('deck-text') as HTMLTextAreaElement;
+    ta.value += '\nextra :: card';
+    ta.dispatchEvent(new Event('input'));
+    expect(rows()).toHaveLength(10);
+  });
+});

@@ -11,6 +11,7 @@ import {
   saveNewSeen,
   saveStates,
 } from './storage';
+import { describeCards } from './overview';
 import { formatNextReview, nextReview, selectToday } from './today';
 import { createBackup, parseBackup } from './backup';
 import {
@@ -52,6 +53,9 @@ export function init(): () => void {
   const newPerDayInput = element<HTMLInputElement>('new-per-day');
   const summary = element('summary');
   const errorList = element('errors');
+  const cardList = element<HTMLDetailsElement>('card-list');
+  const cardListTitle = element('card-list').querySelector('summary')!;
+  const cardRows = element('card-rows');
 
   const reviewView = element('review-view');
   const backLink = element<HTMLAnchorElement>('back');
@@ -99,6 +103,23 @@ export function init(): () => void {
       `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
       `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
     startButton.disabled = due === 0 || dirty;
+    renderCardList();
+  }
+
+  function renderCardList(): void {
+    cardList.hidden = cards.length === 0;
+    cardListTitle.textContent = `Cards (${cards.length})`;
+    cardRows.replaceChildren(
+      ...describeCards(cards, states, todayString(new Date())).map((row) => {
+        const tr = document.createElement('tr');
+        for (const text of [String(row.line), row.front, row.back, row.next, row.interval]) {
+          const td = document.createElement('td');
+          td.textContent = text;
+          tr.append(td);
+        }
+        return tr;
+      }),
+    );
   }
 
   function renderErrors(errors: ParseError[]): void {
