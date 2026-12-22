@@ -98,10 +98,38 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-#card-list th:first-child,
-#card-list td:first-child,
-#card-list th:last-child,
-#card-list td:last-child {
+#card-list th:nth-child(1),
+#card-list td:nth-child(1),
+#card-list th:nth-child(5),
+#card-list td:nth-child(5),
+#card-list th:nth-child(6),
+#card-list td:nth-child(6) {
   width: 1%;
   white-space: nowrap;
+}
+
+#card-list .row-edit {
+  padding: 0.15rem 0.5rem;
+}
+
+#list-edit-form label,
+#list-edit-form input {
+  display: block;
+}
+
+#list-edit-form input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }

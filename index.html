@@ -31,10 +31,22 @@
           <summary>Cards</summary>
           <table>
             <thead>
-              <tr><th scope="col">Line</th><th scope="col">Front</th><th scope="col">Back</th><th scope="col">Next</th><th scope="col">Interval</th></tr>
+              <tr><th scope="col">Line</th><th scope="col">Front</th><th scope="col">Back</th><th scope="col">Next</th><th scope="col">Interval</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
             </thead>
             <tbody id="card-rows"></tbody>
           </table>
+          <form id="list-edit-form" hidden>
+            <p id="list-edit-title"></p>
+            <label for="list-edit-front">Front</label>
+            <input type="text" id="list-edit-front" autocomplete="off" />
+            <label for="list-edit-back">Back</label>
+            <input type="text" id="list-edit-back" autocomplete="off" />
+            <div class="actions">
+              <button type="submit" id="list-edit-save">Save</button>
+              <button type="button" id="list-edit-cancel">Cancel</button>
+            </div>
+            <p id="list-edit-error" role="alert"></p>
+          </form>
         </details>
       </section>
 

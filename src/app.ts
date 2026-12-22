@@ -57,6 +57,13 @@ export function init(): () => void {
   const cardListTitle = element('card-list').querySelector('summary')!;
   const cardRows = element('card-rows');
 
+  const listForm = element<HTMLFormElement>('list-edit-form');
+  const listTitle = element('list-edit-title');
+  const listFront = element<HTMLInputElement>('list-edit-front');
+  const listBack = element<HTMLInputElement>('list-edit-back');
+  const listError = element('list-edit-error');
+  const listCancel = element<HTMLButtonElement>('list-edit-cancel');
+
   const reviewView = element('review-view');
   const backLink = element<HTMLAnchorElement>('back');
   const cardPanel = element('card');
@@ -82,6 +89,7 @@ export function init(): () => void {
   let session: Session = createSession([]);
   let importNote = '';
   let loadedText: string | null = null;
+  let listEditId: string | null = null;
   const history: { session: Session; states: States; newSeen: number; grade: Grade }[] = [];
 
   let newPerDay = loadNewPerDay();
@@ -109,6 +117,7 @@ export function init(): () => void {
   function renderCardList(): void {
     cardList.hidden = cards.length === 0;
     cardListTitle.textContent = `Cards (${cards.length})`;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
     cardRows.replaceChildren(
       ...describeCards(cards, states, todayString(new Date())).map((row) => {
         const tr = document.createElement('tr');
@@ -117,6 +126,16 @@ export function init(): () => void {
           td.textContent = text;
           tr.append(td);
         }
+        const actionCell = document.createElement('td');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'row-edit';
+        button.textContent = 'Edit';
+        button.disabled = dirty;
+        button.setAttribute('aria-label', `Edit line ${row.line}`);
+        button.addEventListener('click', () => openListEditor(row.id));
+        actionCell.append(button);
+        tr.append(actionCell);
         return tr;
       }),
     );
@@ -132,7 +151,51 @@ export function init(): () => void {
     );
   }
 
+  function closeListEditor(): void {
+    listForm.hidden = true;
+    listError.textContent = '';
+    listEditId = null;
+  }
+
+  function openListEditor(id: string): void {
+    const card = cards.find((c) => c.id === id);
+    if (!card) return;
+    listEditId = id;
+    listTitle.textContent = `Editing line ${card.line}`;
+    listFront.value = card.front;
+    listBack.value = card.back;
+    listError.textContent = '';
+    listForm.hidden = false;
+    listFront.focus();
+  }
+
+  function saveListEdit(): void {
+    if (loadedText !== null && deckText.value !== loadedText) {
+      listError.textContent = 'The deck has unsaved changes: press Load first.';
+      return;
+    }
+    const card = cards.find((c) => c.id === listEditId);
+    if (!card) {
+      listError.textContent = 'This card is no longer in the saved deck.';
+      return;
+    }
+    const result = editCardText(loadedText ?? '', card, listFront.value, listBack.value, cards);
+    if (!result.ok) {
+      listError.textContent = result.error;
+      return;
+    }
+    if (result.card.id !== card.id) {
+      states = moveState(states, card.id, result.card.id);
+      saveStates(states);
+      saveDeckText(result.text);
+      deckText.value = result.text;
+      loadDeck(result.text);
+    }
+    closeListEditor();
+  }
+
   function loadDeck(text: string): void {
+    closeListEditor();
     const result = parseDeck(text);
     cards = result.cards;
     loadedText = text;
@@ -332,6 +395,14 @@ export function init(): () => void {
   editForm.addEventListener('submit', (event) => {
     event.preventDefault();
     saveEdit();
+  });
+  listCancel.addEventListener('click', closeListEditor);
+  listForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveListEdit();
+  });
+  listForm.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeListEditor();
   });
   deckText.addEventListener('input', () => {
     if (loadedText !== null) renderSummary();

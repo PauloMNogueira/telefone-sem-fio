@@ -496,7 +496,10 @@ describe('edit', () => {
 
 describe('card list', () => {
   const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
-  const cells = (tr: Element) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent);
+  const cells = (tr: Element) =>
+    Array.from(tr.querySelectorAll('td'))
+      .slice(0, 5)
+      .map((td) => td.textContent);
 
   it('is hidden before Load and lists the loaded deck after', async () => {
     await boot();
@@ -544,5 +547,166 @@ describe('card list', () => {
     ta.value += '\nextra :: card';
     ta.dispatchEvent(new Event('input'));
     expect(rows()).toHaveLength(10);
+  });
+});
+
+describe('card list edit', () => {
+  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+  const cells = (tr: Element) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent);
+  const field = (id: string) => $(id) as HTMLInputElement;
+  const form = () => $('list-edit-form') as HTMLFormElement;
+  const open = (i = 0) => (rows()[i].querySelector('button.row-edit') as HTMLButtonElement).click();
+  const typeInto = (id: string, v: string) => {
+    field(id).value = v;
+  };
+  const dirty = () => {
+    const ta = $('deck-text') as HTMLTextAreaElement;
+    ta.value += '\nextra :: card';
+    ta.dispatchEvent(new Event('input'));
+  };
+
+  it('puts an Edit button in every row', async () => {
+    await boot();
+    click('load');
+    rows().forEach((tr) => {
+      const tds = tr.querySelectorAll('td');
+      expect(tds).toHaveLength(6);
+      const b = tds[5].querySelector('button.row-edit') as HTMLButtonElement;
+      expect(b.textContent).toBe('Edit');
+      expect(b.disabled).toBe(false);
+      expect(b.getAttribute('aria-label')).toBe(`Edit line ${tds[0].textContent}`);
+    });
+    expect(rows()[0].querySelector('button')!.getAttribute('aria-label')).toBe('Edit line 2');
+  });
+
+  it('opens the form for a row', async () => {
+    await boot();
+    click('load');
+    open();
+    expect(form().hidden).toBe(false);
+    expect($('list-edit-title').textContent).toBe('Editing line 2');
+    expect(field('list-edit-front').value).toBe('France');
+    expect(field('list-edit-back').value).toBe('Paris');
+    expect(document.activeElement).toBe($('list-edit-front'));
+  });
+
+  it('saves a change', async () => {
+    await boot();
+    click('load');
+    open();
+    typeInto('list-edit-back', 'Paris, FR');
+    form().requestSubmit();
+    expect(form().hidden).toBe(true);
+    expect(cells(rows()[0])[2]).toBe('Paris, FR');
+    const text = ($('deck-text') as HTMLTextAreaElement).value;
+    expect(text.split('\n')).toContain('France :: Paris, FR');
+    expect(localStorage.getItem('fc.deckText')).toBe(text);
+  });
+
+  it('keeps the schedule', async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    click('done');
+    open();
+    typeInto('list-edit-back', 'Paris, FR');
+    form().requestSubmit();
+    expect(cells(rows()[0]).slice(2, 5)).toEqual(['Paris, FR', 'Tomorrow', '1d']);
+    expect($('summary').textContent).toContain('0 due today');
+    expect(Object.keys(JSON.parse(localStorage.getItem('fc.states')!))).toHaveLength(10);
+  });
+
+  it('shows errors and changes nothing', async () => {
+    await boot();
+    click('load');
+    const before = ($('deck-text') as HTMLTextAreaElement).value;
+    open();
+    typeInto('list-edit-front', '');
+    form().requestSubmit();
+    expect($('list-edit-error').textContent).toBe('Both sides need text.');
+    typeInto('list-edit-front', 'Japan');
+    typeInto('list-edit-back', 'Tokyo');
+    form().requestSubmit();
+    expect($('list-edit-error').textContent).toBe('Another card already has this text.');
+    expect(form().hidden).toBe(false);
+    expect(($('deck-text') as HTMLTextAreaElement).value).toBe(before);
+    expect(localStorage.getItem('fc.deckText')).toBe(before);
+  });
+
+  it('closes on an unchanged save', async () => {
+    await boot();
+    click('load');
+    const saved = localStorage.getItem('fc.deckText');
+    open();
+    form().requestSubmit();
+    expect(form().hidden).toBe(true);
+    expect(localStorage.getItem('fc.deckText')).toBe(saved);
+  });
+
+  it('disables buttons while dirty', async () => {
+    await boot();
+    click('load');
+    const ta = $('deck-text') as HTMLTextAreaElement;
+    const original = ta.value;
+    dirty();
+    for (const b of document.querySelectorAll<HTMLButtonElement>('button.row-edit')) expect(b.disabled).toBe(true);
+    ta.value = original;
+    ta.dispatchEvent(new Event('input'));
+    for (const b of document.querySelectorAll<HTMLButtonElement>('button.row-edit')) expect(b.disabled).toBe(false);
+  });
+
+  it('refuses to save while dirty', async () => {
+    await boot();
+    click('load');
+    const saved = localStorage.getItem('fc.deckText');
+    open();
+    typeInto('list-edit-back', 'changed');
+    dirty();
+    form().requestSubmit();
+    expect($('list-edit-error').textContent).toBe('The deck has unsaved changes: press Load first.');
+    expect(form().hidden).toBe(false);
+    expect(localStorage.getItem('fc.deckText')).toBe(saved);
+  });
+
+  it('closes on Cancel and Escape', async () => {
+    await boot();
+    click('load');
+    open();
+    click('list-edit-cancel');
+    expect(form().hidden).toBe(true);
+    open();
+    $('list-edit-front').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(form().hidden).toBe(true);
+  });
+
+  it('closes on Load', async () => {
+    await boot();
+    click('load');
+    open();
+    click('load');
+    expect(form().hidden).toBe(true);
+  });
+
+  it('survives other re-renders', async () => {
+    await boot();
+    click('load');
+    open();
+    $('new-per-day').dispatchEvent(new Event('change'));
+    expect(form().hidden).toBe(false);
+    expect($('list-edit-title').textContent).toBe('Editing line 2');
+    expect(field('list-edit-front').value).toBe('France');
+  });
+
+  it('treats card text as text', async () => {
+    await boot();
+    ($('deck-text') as HTMLTextAreaElement).value = '<b>x</b> :: y';
+    click('load');
+    open();
+    expect(field('list-edit-front').value).toBe('<b>x</b>');
+    expect($('list-edit-title').textContent).toBe('Editing line 1');
   });
 });
