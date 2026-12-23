@@ -1,0 +1,65 @@
+---
+layout: page
+title: "README no fim do dia 13"
+title_en: "README at the end of day 13"
+permalink: /readme/dia-13.html
+---
+
+{% raw %}
+# Telefone sem fio
+
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). A variant of the SM-2 spaced-repetition algorithm decides when each card comes back: Hard gives a shorter interval than Good, and Easy a longer one. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+
+## Run
+
+Requires [Node.js](https://nodejs.org) (developed on Node 24).
+
+```sh
+npm install   # once
+npm start     # then open the address it prints
+```
+
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer, `1`–`4` grade it, `E` edits the current card and `U` undoes. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+
+The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes. A **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents.
+
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups.
+
+## Test and build
+
+```sh
+npm test        # unit and jsdom UI tests
+npm run build   # type-check, then static build in dist/
+```
+
+`dist/` can be served by any static file host, from any sub-path.
+
+## Card format
+
+One card per line, written as `front :: back`:
+
+```
+# Capitals
+France :: Paris
+Japan :: Tokyo
+Brazil :: Brasília
+```
+
+- Empty lines and lines starting with `#` are ignored.
+- The line is split at the first `::`, so the back may contain `::` too.
+- Lines without `::`, with an empty side, or repeating an earlier card are reported with their line number and skipped.
+- A card is identified by its text. You can reorder lines or add new ones without losing any schedule. Editing a line in the textarea makes it a new card, but **Edit** in the **Cards** list, or **Edit** (or `E`) during a review, fixes the current card in place: the deck line is rewritten and its schedule is kept. An edit clears Undo.
+
+## Backup
+
+Your progress lives only in this browser's `localStorage`. Clearing site data or switching browser or machine loses it, so use the buttons under the deck:
+
+- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.
+- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.
+
+## Links
+
+- Diary (PT/EN): https://paulomnogueira.github.io/telefone-sem-fio
+- Rules and harness: https://github.com/PauloMNogueira/telefone-sem-fio/tree/harness
+
+{% endraw %}

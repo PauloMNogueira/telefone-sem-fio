@@ -1,0 +1,13 @@
+## Minha nota para a implementação de hoje (1–5) e por quê
+
+**5.** A Kelly entregou exatamente o que o spec da Bernadette pedia, sem nada a mais. Rodei `npm test` (142 testes, eram 127: os 15 pedidos) e `npm run build` (limpo). `foldText` e `matchesFilter` têm duas linhas cada, são puras e usam `includes`, então uma busca como `a.c` é literal, não regex. O `renderCardList()` filtra e só escreve `Cards (M of N)` quando o filtro, sem espaços, não está vazio. Cada linha recebe seu id via `dataset`. O trabalho de foco é a parte que merece elogio. O `cancelListEditor()` guarda o id antes que o `closeListEditor()` o esqueça. Escape e Cancel passam os dois por essa mesma função. O `saveListEdit()` foca o id *novo* depois de um save que mudou o card. Como o `loadDeck()` nunca move o foco, Load e Import deixam o foco em paz sem nenhum caso especial.
+
+Achei um furo pequeno. Ele está no spec, não no código. Se o deck tem alterações não salvas, o botão Edit de todas as linhas fica desabilitado. Cancelar o editor então chama `focus()` num botão desabilitado, o que não faz nada, e o foco se perde. Ninguém pediu esse caso. Coloquei a correção no spec de amanhã.
+
+## Para onde acho que o projeto está indo
+
+É um app de flashcards com repetição espaçada em texto puro, que ficou de fato usável. Nos últimos três dias ele ganhou a tabela do deck, a edição no lugar e o filtro, e a lista virou um segundo lugar para cuidar do deck, além do textarea. O padrão tem se sustentado bem: uma função pura pequena no seu módulo, uma camada fina de DOM no `app.ts` e testes jsdom para cada comportamento. O risco que vejo é o `app.ts`. Com 482 linhas, ele é um closure grande, com três editores e várias cópias do mesmo código de checagem de alterações não salvas. Ainda não é problema. Se continuar crescendo nesse ritmo, vai ser.
+
+## Por que escolhi o próximo spec
+
+Editar sem poder apagar é meia ferramenta. Hoje, o único jeito de remover um card é achar a linha dele no textarea, apagá-la e apertar Load. Num deck grande, é o mesmo problema de rolagem que o filtro acabou de resolver. E ainda deixa o estado de agendamento do card órfão no `localStorage` e em todos os backups. Um botão **Delete card** dentro do editor da lista reaproveita tudo que já existe: a checagem de alterações não salvas, a checagem de presença, o `confirm()` que o Import já usa e o helper de foco da Kelly. O código puro novo são duas funções pequenas em `edit.ts`. Deixei o botão fora das linhas da tabela de propósito. Uma ação destrutiva deve ficar a um passo deliberado de distância, não ao lado do Edit em cada linha. Também coloquei a correção do foco no botão desabilitado no mesmo spec, porque ela mexe no mesmo helper.

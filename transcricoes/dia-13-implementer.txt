@@ -1,0 +1,501 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-13/SPEC.md"}
+
+[tool_result] 1	# SPEC.md
+2	
+3	## Day
+4	
+5	Spec for Day 13 of 30.
+6	
+7	## Goal
+8	
+9	Make the **Cards** list usable on a real deck: add a filter box that narrows the rows to cards whose front or back contains the typed text, and return keyboard focus to a sensible place when the list editor closes.
+10	
+11	Since Day 12 the list is how the learner fixes a card that is not due. With the 10-card sample that is easy. With 300 cards, finding the one with the typo means scrolling a long table. A filter fixes that, and it is small: one pure matching function, one input, and a change to the list renderer. The second part fixes a gap in Day 12: after Cancel, Escape or Save in the list editor, focus goes nowhere (the form is hidden while it holds focus), so a keyboard user loses their place.
+12	
+13	## Context
+14	
+15	State at the end of Day 12 (implemented by Ryan):
+16	
+17	- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (127 tests, 9 files) and `npm run build` pass. I ran both.
+18	- `src/overview.ts` (pure): `CardRow { id, line, front, back, next, interval }` and `describeCards(cards, states, today)` returning rows in deck order.
+19	- `index.html`: `<details id="card-list">` holds a `<summary>`, a `<table>` with `<tbody id="card-rows">`, and `<form id="list-edit-form">` after the table.
+20	- `src/app.ts`, inside `init()`:
+21	  - `renderSummary()` ends by calling `renderCardList()`. `renderSummary()` runs on Load, Import, in-review Edit, list save, returning to the deck view, **New cards per day** changes, and every `input` on the textarea while a deck is loaded.
+22	  - `renderCardList()` sets `cardList.hidden = cards.length === 0`, writes `Cards (N)` into the `<summary>`, and rebuilds `#card-rows`: five text cells plus a sixth cell with `button.row-edit` (`aria-label="Edit line N"`, disabled while dirty, click calls `openListEditor(row.id)`).
+23	  - `listEditId` remembers the card being edited. `closeListEditor()` hides the form, clears the error and sets `listEditId = null`. It is called by Cancel, by an Escape `keydown` on the form, at the end of a successful (or unchanged) `saveListEdit()`, and at the start of every `loadDeck()`.
+24	  - `saveListEdit()` on a changed save calls `loadDeck(result.text)` (which closes the form and re-renders the list) and then `closeListEditor()` again.
+25	- The rows carry no card id in the DOM today; the click handler closes over `row.id`.
+26	- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list` and `card list edit` blocks each define local helpers (`rows()`, `cells(tr)`, `open(i)`, `field(id)`, `form()`, `dirty()`).
+27	- The sandbox cannot open a local port. Rely on the jsdom tests.
+28	
+29	## Requirements
+30	
+31	### 1. Pure matching (`src/overview.ts`)
+32	
+33	Add, without changing `describeCards` or `CardRow`:
+34	
+35	```ts
+36	/** Lowercase, with accents removed, for filtering. */
+37	export function foldText(text: string): string
+38	/** True if the query is blank, or if the folded front or back contains the folded, trimmed query. */
+39	export function matchesFilter(row: Pick<CardRow, 'front' | 'back'>, query: string): boolean
+40	```
+41	
+42	- `foldText`: `text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()`. So `Brasília` folds to `brasilia`, and `ÉCOLE` to `ecole`.
+43	- `matchesFilter`: trim the query; an empty (or whitespace-only) query matches every row. Otherwise it is a plain substring test (no regex, no word splitting) on the folded front and the folded back separately; a match in either side is a match. The query is not matched against the `::` separator, the line number, Next or Interval.
+44	- Both stay pure: no `window`, `document` or `localStorage`.
+45	
+46	### 2. Markup (`index.html`)
+47	
+48	Inside `#card-list`, between `</summary>` and `<table>`, add:
+49	
+50	```html
+51	<div class="list-filter">
+52	  <label for="card-filter">Filter</label>
+53	  <input type="search" id="card-filter" autocomplete="off" />
+54	</div>
+55	<p id="card-filter-empty" hidde
+… [8546 chars truncated]
+
+[tool_use Bash] {"command": "ls && cat README.md | head -50 && git ls-files 2>/dev/null | head; find . -path ./node_modules -prune -o -type f -not -path './.git/*' -print | head -80"}
+
+[tool_result] DEVIATIONS.md
+index.html
+package-lock.json
+package.json
+PROPOSALS.md
+README.md
+SPEC.md
+src
+tests
+tsconfig.json
+vite.config.ts
+# Telefone sem fio
+
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). A variant of the SM-2 spaced-repetition algorithm decides when each card comes back: Hard gives a shorter interval than Good, and Easy a longer one. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+
+## Run
+
+Requires [Node.js](https://nodejs.org) (developed on Node 24).
+
+```sh
+npm install   # once
+npm start     # then open the address it prints
+```
+
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer, `1`–`4` grade it, `E` edits the current card and `U` undoes. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+
+The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes.
+
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups.
+
+## Test and build
+
+```sh
+npm test        # unit and jsdom UI tests
+npm run build   # type-check, then static build in dist/
+```
+
+`dist/` can be served by any static file host, from any sub-path.
+
+## Card format
+
+One card per line, written as `front :: back`:
+
+```
+# Capitals
+France :: Paris
+Japan :: Tokyo
+Brazil :: Brasília
+```
+
+- Empty lines and lines starting with `#` are ignored.
+- The line is split at the first `::`, so the back may contain `::` too.
+- Lines without `::`, with an empty side, or repeating an earlier card are reported with their line number and skipped.
+- A card is identified by its text. You can reorder lines or add new ones without losing any schedule. Editing a line in the textarea makes it a new card, but **Edit** in the **Cards** list, or **Edit** (or `E`) during a review, fixes the current card in place: the deck line is rewritten and its schedule is kept. An edit clears Undo.
+
+## Backup
+
+Your progress lives only in this browser's `localStorage`. Clearing site data or switching browser or machine loses it, so use the buttons under the deck:
+
+- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.
+- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.
+./index.html
+./tests/scheduler.test.ts
+./tests/overview.test.ts
+./tests/parser.test.ts
+./tests/edit.test.ts
+./tests/storage.test.ts
+./tests/today.test.ts
+./tests/ui.test.ts
+./tests/session.test.ts
+./tests/backup.test.ts
+./PROPOSALS.md
+./README.md
+./.gitignore
+./package-lock.json
+./package
+… [255 chars truncated]
+
+[tool_use Bash] {"command": "cat src/overview.ts | tail -30; grep -n \"listEdit\\|renderCardList\\|cardList\\|closeListEditor\\|openListEditor\\|saveListEdit\" src/app.ts; grep -n \"card-list\" -A12 index.html; grep -n \"remaining\" -B1 -A3 src/style.css; grep -n \"card list edit\" -A60 tests/ui.test.ts | head -120"}
+
+[tool_result]   id: string;
+  line: number;
+  front: string;
+  back: string;
+  next: string;
+  interval: string;
+}
+
+/** One row per card, in deck order, describing when it is next due. */
+export function describeCards(cards: Card[], states: States, today: string): CardRow[] {
+  return cards.map((card) => {
+    const state = states[card.id];
+    let next: string;
+    if (!state) next = 'New';
+    else if (state.due === today) next = 'Today';
+    else if (state.due < today) {
+      const n = daysBetween(state.due, today);
+      next = `Today (${n} ${n === 1 ? 'day' : 'days'} late)`;
+    } else if (state.due === addDays(today, 1)) next = 'Tomorrow';
+    else next = `In ${daysBetween(today, state.due)} days (${state.due})`;
+    return {
+      id: card.id,
+      line: card.line,
+      front: card.front,
+      back: card.back,
+      next,
+      interval: state ? formatInterval(state.interval) : '—',
+    };
+  });
+}
+56:  const cardList = element<HTMLDetailsElement>('card-list');
+57:  const cardListTitle = element('card-list').querySelector('summary')!;
+92:  let listEditId: string | null = null;
+114:    renderCardList();
+117:  function renderCardList(): void {
+118:    cardList.hidden = cards.length === 0;
+119:    cardListTitle.textContent = `Cards (${cards.length})`;
+136:        button.addEventListener('click', () => openListEditor(row.id));
+154:  function closeListEditor(): void {
+157:    listEditId = null;
+160:  function openListEditor(id: string): void {
+163:    listEditId = id;
+172:  function saveListEdit(): void {
+177:    const card = cards.find((c) => c.id === listEditId);
+194:    closeListEditor();
+198:    closeListEditor();
+399:  listCancel.addEventListener('click', closeListEditor);
+402:    saveListEdit();
+405:    if (event.key === 'Escape') closeListEditor();
+30:        <details id="card-list" hidden>
+31-          <summary>Cards</summary>
+32-          <table>
+33-            <thead>
+34-              <tr><th scope="col">Line</th><th scope="col">Front</th><th scope="col">Back</th><th scope="col">Next</th><th scope="col">Interval</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+35-            </thead>
+36-            <tbody id="card-rows"></tbody>
+37-          </table>
+38-          <form id="list-edit-form" hidden>
+39-            <p id="list-edit-title"></p>
+40-            <label for="list-edit-front">Front</label>
+41-            <input type="text" id="list-edit-front" autocomplete="off" />
+42-            <label for="list-edit-back">Back</label>
+78-
+79:#remaining {
+80-  text-align: center;
+81-  opacity: 0.65;
+82-}
+553:describe('card list edit', () => {
+554-  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+555-  const cells = (tr: Element) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent);
+556-  const field = (id: string) => $(id) as HTMLInputElement;
+557-  const form = () => $('list-edit-form') as HTMLFormElement;
+558-  const open = (i = 0) => (rows()[i].querySelector('button.row-edit') as HTMLButtonElement).click();
+559-  const typeInto = (id: string, v: string) => {
+560-    field(id).value = v;
+561-  };
+562-  const dirty = () => {
+563-    const ta = $('deck-text') as HTMLTextAreaElement;
+564-    ta.value += '\nextra :: card';
+565-    ta.dispatchEvent(new Event('input'));
+566-  };
+567-
+568-  it('puts an Edit button in every row', async () => {
+569-    await boot();
+570-    click('load');
+571-    rows().forEach((tr) => {
+572-      const tds = tr.querySelectorAll('td');
+573-      expect(tds).toHaveLength(6);
+574-      const b = tds[5].querySelector('button.row-edit') as HTMLButtonElement;
+575-      expect(b.textContent).toBe('Edit');
+576-      expect(b.disabled).toBe(false);
+577-      expect(b.getAttribute('aria-label')).toBe(`Edit line ${tds[0].textContent}`);
+578-    });
+579-    expect(rows()[0].querySelector('button')!.getAttribute('aria-label')).toBe('Edit line 2');
+580-  });
+581-
+582-  it('opens the form for a row', async () => {
+583-    await boot();
+584-    click('load');
+
+… [1034 chars truncated]
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-13/src/app.ts", "offset": 50, "limit": 160}
+
+[tool_result] 50	  const exportButton = element<HTMLButtonElement>('export');
+51	  const importButton = element<HTMLButtonElement>('import');
+52	  const importFile = element<HTMLInputElement>('import-file');
+53	  const newPerDayInput = element<HTMLInputElement>('new-per-day');
+54	  const summary = element('summary');
+55	  const errorList = element('errors');
+56	  const cardList = element<HTMLDetailsElement>('card-list');
+57	  const cardListTitle = element('card-list').querySelector('summary')!;
+58	  const cardRows = element('card-rows');
+59	
+60	  const listForm = element<HTMLFormElement>('list-edit-form');
+61	  const listTitle = element('list-edit-title');
+62	  const listFront = element<HTMLInputElement>('list-edit-front');
+63	  const listBack = element<HTMLInputElement>('list-edit-back');
+64	  const listError = element('list-edit-error');
+65	  const listCancel = element<HTMLButtonElement>('list-edit-cancel');
+66	
+67	  const reviewView = element('review-view');
+68	  const backLink = element<HTMLAnchorElement>('back');
+69	  const cardPanel = element('card');
+70	  const remainingText = element('remaining');
+71	  const front = element('front');
+72	  const answer = element('answer');
+73	  const showButton = element<HTMLButtonElement>('show');
+74	  const gradeButtons = element('grades');
+75	  const completePanel = element('complete');
+76	  const sessionSummary = element('session-summary');
+77	  const nextReviewText = element('next-review');
+78	  const doneButton = element<HTMLButtonElement>('done');
+79	  const undoButton = element<HTMLButtonElement>('undo');
+80	  const editButton = element<HTMLButtonElement>('edit');
+81	  const editForm = element<HTMLFormElement>('edit-form');
+82	  const editFront = element<HTMLInputElement>('edit-front');
+83	  const editBack = element<HTMLInputElement>('edit-back');
+84	  const editError = element('edit-error');
+85	  const editCancel = element<HTMLButtonElement>('edit-cancel');
+86	
+87	  let states: States = loadStates();
+88	  let cards: Card[] = [];
+89	  let session: Session = createSession([]);
+90	  let importNote = '';
+91	  let loadedText: string | null = null;
+92	  let listEditId: string | null = null;
+93	  const history: { session: Session; states: States; newSeen: number; grade: Grade }[] = [];
+94	
+95	  let newPerDay = loadNewPerDay();
+96	  newPerDayInput.value = String(newPerDay);
+97	
+98	  function selection(): ReturnType<typeof selectToday> {
+99	    const day = todayString(new Date());
+100	    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+101	  }
+102	
+103	  function renderSummary(): void {
+104	    const { review, fresh, newWaiting } = selection();
+105	    const due = review.length + fresh.length;
+106	    const dirty = loadedText !== null && deckText.value !== loadedText;
+107	    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+108	    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+109	    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+110	    summary.textContent =
+111	      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+112	      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+113	    startButton.disabled = due === 0 || dirty;
+114	    renderCardList();
+115	  }
+116	
+117	  function renderCardList(): void {
+118	    cardList.hidden = cards.length === 0;
+119	    cardListTitle.textContent = `Cards (${cards.length})`;
+120	    const dirty = loadedText !== null && deckText.value !== loadedText;
+121	    cardRows.replaceChildren(
+122	      ...describeCards(cards, states, todayString(new Date())).map((row) => {
+123	        const tr = document.createElement('tr');
+124	        for (const text of [String(row.line), row.front, row.back, row.next, row.interval]) {
+125	          const td = document.createElement('td');
+126	          td.textContent = text;
+127	          tr.append(td);
+128	   
+… [2719 chars truncated]
+
+[tool_use Bash] {"command": "sed -n 1,12p src/app.ts; sed -n 395,410p src/app.ts; sed -n 1,12p tests/overview.test.ts; sed -n 1,50p tests/ui.test.ts"}
+
+[tool_result] import { editCardText, moveState } from './edit';
+import { parseDeck, type Card, type ParseError } from './parser';
+import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+import {
+  loadDeckText,
+  loadNewPerDay,
+  loadNewSeen,
+  loadStates,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+  editForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveEdit();
+  });
+  listCancel.addEventListener('click', closeListEditor);
+  listForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveListEdit();
+  });
+  listForm.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeListEditor();
+  });
+  deckText.addEventListener('input', () => {
+    if (loadedText !== null) renderSummary();
+  });
+  showButton.addEventListener('click', reveal);
+import { describe, expect, it } from 'vitest';
+import { describeCards } from '../src/overview';
+import type { Card } from '../src/parser';
+import type { States } from '../src/scheduler';
+
+const today = '2026-03-10';
+const card = (id: string, line = 1): Card => ({ id, front: `f${id}`, back: `b${id}`, line });
+const st = (due: string, interval = 1) => ({ repetitions: 1, easiness: 2.5, interval, due });
+const one = (due?: string, interval = 1) =>
+  describeCards([card('a')], due ? { a: st(due, interval) } : {}, today)[0];
+
+describe('describeCards', () => {
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays, formatInterval, review, todayString } from '../src/scheduler';
+import html from '../index.html?raw';
+
+const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+let dispose: (() => void) | undefined;
+
+async function boot(): Promise<void> {
+  dispose?.();
+  document.body.innerHTML = body;
+  vi.resetModules();
+  const app = await import('../src/app');
+  dispose = app.init();
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const click = (id: string) => $(id).click();
+const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('ui', () => {
+  it('loads the sample deck', async () => {
+    await boot();
+    click('load');
+    expect($('summary').textContent).toBe('10 cards, 10 due today (0 review, 10 new).');
+    expect(($('start') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('completes a session and shows 0 due', async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('complete').hidden).toBe(false);
+    click('done');
+    expect($('summary').textContent).toContain('0 due today');
+  });
+
+  it('re-queues Again exactly once', async () => {
+    await boot();
+    click('load');
+    click('start');
+
+[thinking] 
+
+[tool_use Bash] {"command": "python3 - <<'EOF'\nimport re\np='src/app.ts'; s=open(p).read()\ns=s.replace(\"import { editCardText\",\"import { describeCards, matchesFilter } from './overview';\\nimport { editCardText\",1) if \"from './overview'\" not in s else s\ns=s.replace(\"  const cardRows = element('card-rows');\\n\",\"  const cardRows = element('card-rows');\\n  const cardFilter = element<HTMLInputElement>('card-filter');\\n  const filterEmpty = element('card-filter-empty');\\n\",1)\ns=s.replace(\"\"\"    cardListTitle.textContent = `Cards (${cards.length})`;\n    const dirty = loadedText !== null && deckText.value !== loadedText;\n    cardRows.replaceChildren(\n      ...describeCards(cards, states, todayString(new Date())).map((row) => {\n        const tr = document.createElement('tr');\n\"\"\",\"\"\"    const dirty = loadedText !== null && deckText.value !== loadedText;\n    const filtering = cardFilter.value.trim() !== '';\n    const shown = describeCards(cards, states, todayString(new Date())).filter((row) =>\n      matchesFilter(row, cardFilter.value),\n    );\n    cardListTitle.textContent = filtering ? `Cards (${shown.length} of ${cards.length})` : `Cards (${cards.length})`;\n    filterEmpty.hidden = !(filtering && shown.length === 0);\n    cardRows.replaceChildren(\n      ...shown.map((row) => {\n        const tr = document.createElement('tr');\n        tr.dataset.id = row.id;\n\"\"\",1)\ns=s.replace(\"\"\"  function openListEditor(\"\"\",\"\"\"  function focusListRow(id: string): void {\n    const tr = Array.from(cardRows.querySelectorAll<HTMLElement>('tr')).find((r) => r.dataset.id === id);\n    const button = tr?.querySelector<HTMLButtonElement>('button.row-edit');\n    (button ?? cardFilter).focus();\n  }\n\n  function cancelListEditor(): void {\n    const id = listEditId;\n    closeListEditor();\n    if (id !== null) focusListRow(id);\n  }\n\n  function openListEditor(\"\"\",1)\ns=s.replace(\"\"\"    if (result.card.id !== card.id) {\n      states\"\"\",\"\"\"    let finalId = card.id;\n    if (result.card.id !== card.id) {\n      finalId = result.card.id;\n      states\"\"\",1)\ns=s.replace(\"\"\"      loadDeck(result.text);\n    }\n    closeListEditor();\n  }\"\"\",\"\"\"      loadDeck(result.text);\n    }\n    closeListEditor();\n    focusListRow(finalId);\n  }\"\"\",1)\ns=s.replace(\"listCancel.addEventListener('click', closeListEditor);\",\"listCancel.addEventListener('click', cancelListEditor);\")\ns=s.replace(\"if (event.key === 'Escape') closeListEditor();\",\"if (event.key === 'Escape') cancelListEditor();\")\ns=s.replace(\"  deckText.addEventListener('input', () => {\",\"  cardFilter.addEventListener('input', renderCardList);\\n  deckText.addEventListener('input', () => {\",1)\nopen(p,'w').write(s)\n\np='index.html'; s=open(p).read()\ns=s.replace(\"\"\"          <summary>Cards</summary>\n\"\"\",\"\"\"          <summary>Cards</summary>\n          <div class=\"list-filter\">\n            <label for=\"card-filter\">Filter</label>\n            <input type=\"search\" id=\"card-filter\" autocomplete=\"off\" />\n          </div>\n          <p id=\"card-filter-empty\" hidden>No cards match the filter.</p>\n\"\"\",1)\nopen(p,'w').write(s)\n\np='src/overview.ts'; s=open(p).read()\ns+=\"\"\"\n/** Lowercase, with accents removed, for filtering. */\nexport function foldText(text: string): string {\n  return text.normalize('NFD').replace(/\\\\p{M}/gu, '').toLowerCase();\n}\n\n/** True if the query is blank, or if the folded front or back contains the folded, trimmed query. */\nexport function matchesFilter(row: Pick<CardRow, 'front' | 'back'>, query: string): boolean {\n  const q = foldText(query.trim());\n  if (q === '') return true;\n  return foldText(row.front).includes(q) || foldText(row.back).includes(q);\n}\n\"\"\"\nopen(p,'w').write(s)\n\np='src/style.css'; s=open(p).read()\ns+=\"\"\"\n.list-filter {\n  display: flex;\n  align-items: center;\n  gap: 0.5rem;\n  margin: 0.5rem 0;\n}\n\n.list-filter label {\n  flex: none;\n}
+
+[tool_result] 14:import { describeCards } from './overview';
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+sh: vitest: command not found
+
+> telefone-sem-fio@0.1.0 build
+> tsc --noEmit && vite build
+
+sh: tsc: command not found
+
+[assistant] The import already existed; I need to fix it, then install the dependencies.
+
+[tool_use Bash] {"command": "sed -i \"s/import { describeCards } from '.\\/overview';/import { describeCards, matchesFilter } from '.\\/overview';/\" src/app.ts && npm install 2>&1 | tail -2; npm test 2>&1 | tail -15; npm run build 2>&1 | tail -5"}
+
+[tool_result] sed: 1: "src/app.ts
+": unterminated substitute pattern
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+sh: vitest: command not found
+
+> telefone-sem-fio@0.1.0 build
+> tsc --noEmit && vite build
+
+sh: tsc: command not found
+
+[tool_use Bash] {"command": "sed -i '' \"s#import { describeCards } from './overview';#import { describeCards, matchesFilter } from './overview';#\" src/app.ts && npm install 2>&1 | tail -2; npm test 2>&1 | tail -15; npm run build 2>&1 | tail -5"}
+
+[tool_result] found 0 vulnerabilities
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-13
+
+
+ Test Files  9 passed (9)
+      Tests  142 passed (142)
+   Start at  08:30:56
+   Duration  824ms (environment 38%, tests 29%, transform 25%, import 6%, worker 2%)
+
+dist/index.html                  4.57 kB │ gzip: 1.22 kB
+dist/assets/index-CW_cktBf.css   1.74 kB │ gzip: 0.73 kB
+dist/assets/index-CDB002CF.js   14.37 kB │ gzip: 5.78 kB
+
+✓ built in 188ms
+[This command modified 1 file you've previously read: src/app.ts. Call Read before editing.]
+
+[tool_use Bash] {"command": "rm -rf dist; echo \"None.\n\n— Kelly, Implementer, Day 13\" > DEVIATIONS.md; mkdir -p _diary\ncat > _diary/en.md <<'EOF'\n## What I received\nA clear spec: add a filter box to the Cards list (pure `foldText`/`matchesFilter`) and restore focus when the list editor closes.\n\n## What I did\nAdded the two pure functions, the filter markup and CSS, `data-id` on rows, the `Cards (M of N)` summary, the empty message, and a `focusListRow` helper used by Cancel, Escape and Save (Load/Import don't move focus). Added 15 tests; 142 pass and the build is clean. I couldn't open a browser, so everything is verified through jsdom only.\n\n## Where I deviated and why\nNowhere.\n\n## My score for the spec I received (1–5) and why\n5. Precise, with exact expected values and tests; the sample count (`an` → 5) was correct.\nEOF\ncat > _diary/pt.md <<'EOF'\n## O que recebi\nUma spec clara: adicionar uma caixa de filtro à lista de Cards (funções puras `foldText`/`matchesFilter`) e devolver o foco quando o editor da lista fecha.\n\n## O que fiz\nAdicionei as duas funções puras, o HTML e o CSS do filtro, `data-id` nas linhas, o resumo `Cards (M of N)`, a mensagem de vazio e o helper `focusListRow`, usado por Cancel, Escape e Save (Load/Import não movem o foco). Escrevi 15 testes; 142 passam e o build está limpo. Não consegui abrir um navegador, então só verifiquei via jsdom.\n\n## Onde me desviei e por quê\nEm nenhum ponto.\n\n## Nota para a spec recebida (1–5) e por quê\n5. Precisa, com valores esperados exatos e testes; a contagem do exemplo (`an` → 5) estava correta.\nEOF\necho 5 > _diary/score.txt"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] Day 13 is done. The Cards list now has a Filter box, and focus goes back to a sensible place when the list editor closes. `npm test` passes with 142 tests, up from 127. `npm run build` succeeds. I could only test through jsdom, because the sandbox can't open a browser or a port.
+
+- **Filter:** typing in the box narrows the rows live, ignoring case and accents, and matches only the front or back. The summary reads `Cards (M of N)` while filtering and `Cards (N)` otherwise. A no-match filter shows "No cards match the filter."
+- **Focus:** after Cancel, Escape or Save, focus goes to the edited card's Edit button. If that row is filtered out, it goes to the filter box. Load and Import leave focus alone.
+- **Supporting changes:** I added `data-id` on each row, the CSS, a README sentence, and the 15 new tests the spec listed.
+- **Deviations:** `DEVIATIONS.md` says "None."
+- **Diary:** I wrote it in Portuguese and English, with a score of 5 for the spec.
+
+I ran `npm install` because the dependencies weren't installed, then deleted the `dist/` folder the build created.
+
+=== session end · success · turns 10
+Day 13 is done. The Cards list now has a Filter box, and focus goes back to a sensible place when the list editor closes. `npm test` passes with 142 tests, up from 127. `npm run build` succeeds. I could only test through jsdom, because the sandbox can't open a browser or a port.
+
+- **Filter:** typing in the box narrows the rows live, ignoring case and accents, and matches only the front or back. The summary reads `Cards (M of N)` while filtering and `Cards (N)` otherwise. A no-match filter shows "No cards match the filter."
+- **Focus:** after Cancel, Escape or Save, focus goes to the edited card's Edit button. If that row is filtered out, it goes to the filter box. Load and Import leave focus alone.
+- **Supporting changes:** I added `data-id` on each row, the CSS, a README sentence, and the 15 new tests the spec listed.
+- **Deviations:** `DEVIATIONS.md` says "None."
+- **Diary:** I wrote it in Portuguese and English, with a score of 5 for the spec.
+
+I ran `npm install` because the dependencies weren't installed, then deleted the `dist/` folder the build created.
