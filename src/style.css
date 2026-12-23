@@ -133,3 +133,23 @@ kbd {
   white-space: nowrap;
   border: 0;
 }
+
+.list-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+.list-filter label {
+  flex: none;
+}
+
+.list-filter input {
+  flex: 1;
+  min-width: 0;
+}
+
+#card-filter-empty {
+  opacity: 0.65;
+}

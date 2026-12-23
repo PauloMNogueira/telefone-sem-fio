@@ -32,3 +32,15 @@ export function describeCards(cards: Card[], states: States, today: string): Car
     };
   });
 }
+
+/** Lowercase, with accents removed, for filtering. */
+export function foldText(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** True if the query is blank, or if the folded front or back contains the folded, trimmed query. */
+export function matchesFilter(row: Pick<CardRow, 'front' | 'back'>, query: string): boolean {
+  const q = foldText(query.trim());
+  if (q === '') return true;
+  return foldText(row.front).includes(q) || foldText(row.back).includes(q);
+}
