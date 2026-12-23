@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeCards } from '../src/overview';
+import { describeCards, foldText, matchesFilter } from '../src/overview';
 import type { Card } from '../src/parser';
 import type { States } from '../src/scheduler';
 
@@ -40,5 +40,29 @@ describe('describeCards', () => {
     describeCards(cards, states, today);
     expect(cards).toEqual(c);
     expect(states).toEqual(s);
+  });
+});
+
+describe('foldText and matchesFilter', () => {
+  it('folds case and accents', () => {
+    expect(foldText('Brasília')).toBe('brasilia');
+    expect(foldText('ÉCOLE')).toBe('ecole');
+  });
+  it('blank query matches everything', () => {
+    expect(matchesFilter({ front: 'a', back: 'b' }, '')).toBe(true);
+    expect(matchesFilter({ front: 'a', back: 'b' }, '   ')).toBe(true);
+  });
+  it('matches folded front or back', () => {
+    const r = { front: 'Brazil', back: 'Brasília' };
+    expect(matchesFilter(r, 'BRASIL')).toBe(true);
+    expect(matchesFilter(r, 'zil')).toBe(true);
+    expect(matchesFilter(r, 'lima')).toBe(false);
+  });
+  it('trims the query', () => {
+    expect(matchesFilter({ front: 'France', back: 'Paris' }, ' paris ')).toBe(true);
+  });
+  it('treats regex characters literally', () => {
+    expect(matchesFilter({ front: 'abc', back: 'x' }, 'a.c')).toBe(false);
+    expect(matchesFilter({ front: 'a.c', back: 'x' }, 'a.c')).toBe(true);
   });
 });

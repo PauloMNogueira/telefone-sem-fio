@@ -11,7 +11,7 @@ import {
   saveNewSeen,
   saveStates,
 } from './storage';
-import { describeCards } from './overview';
+import { describeCards, matchesFilter } from './overview';
 import { formatNextReview, nextReview, selectToday } from './today';
 import { createBackup, parseBackup } from './backup';
 import {
@@ -56,6 +56,8 @@ export function init(): () => void {
   const cardList = element<HTMLDetailsElement>('card-list');
   const cardListTitle = element('card-list').querySelector('summary')!;
   const cardRows = element('card-rows');
+  const cardFilter = element<HTMLInputElement>('card-filter');
+  const filterEmpty = element('card-filter-empty');
 
   const listForm = element<HTMLFormElement>('list-edit-form');
   const listTitle = element('list-edit-title');
@@ -116,11 +118,17 @@ export function init(): () => void {
 
   function renderCardList(): void {
     cardList.hidden = cards.length === 0;
-    cardListTitle.textContent = `Cards (${cards.length})`;
     const dirty = loadedText !== null && deckText.value !== loadedText;
+    const filtering = cardFilter.value.trim() !== '';
+    const shown = describeCards(cards, states, todayString(new Date())).filter((row) =>
+      matchesFilter(row, cardFilter.value),
+    );
+    cardListTitle.textContent = filtering ? `Cards (${shown.length} of ${cards.length})` : `Cards (${cards.length})`;
+    filterEmpty.hidden = !(filtering && shown.length === 0);
     cardRows.replaceChildren(
-      ...describeCards(cards, states, todayString(new Date())).map((row) => {
+      ...shown.map((row) => {
         const tr = document.createElement('tr');
+        tr.dataset.id = row.id;
         for (const text of [String(row.line), row.front, row.back, row.next, row.interval]) {
           const td = document.createElement('td');
           td.textContent = text;
@@ -157,6 +165,18 @@ export function init(): () => void {
     listEditId = null;
   }
 
+  function focusListRow(id: string): void {
+    const tr = Array.from(cardRows.querySelectorAll<HTMLElement>('tr')).find((r) => r.dataset.id === id);
+    const button = tr?.querySelector<HTMLButtonElement>('button.row-edit');
+    (button ?? cardFilter).focus();
+  }
+
+  function cancelListEditor(): void {
+    const id = listEditId;
+    closeListEditor();
+    if (id !== null) focusListRow(id);
+  }
+
   function openListEditor(id: string): void {
     const card = cards.find((c) => c.id === id);
     if (!card) return;
@@ -184,7 +204,9 @@ export function init(): () => void {
       listError.textContent = result.error;
       return;
     }
+    let finalId = card.id;
     if (result.card.id !== card.id) {
+      finalId = result.card.id;
       states = moveState(states, card.id, result.card.id);
       saveStates(states);
       saveDeckText(result.text);
@@ -192,6 +214,7 @@ export function init(): () => void {
       loadDeck(result.text);
     }
     closeListEditor();
+    focusListRow(finalId);
   }
 
   function loadDeck(text: string): void {
@@ -396,14 +419,15 @@ export function init(): () => void {
     event.preventDefault();
     saveEdit();
   });
-  listCancel.addEventListener('click', closeListEditor);
+  listCancel.addEventListener('click', cancelListEditor);
   listForm.addEventListener('submit', (event) => {
     event.preventDefault();
     saveListEdit();
   });
   listForm.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeListEditor();
+    if (event.key === 'Escape') cancelListEditor();
   });
+  cardFilter.addEventListener('input', renderCardList);
   deckText.addEventListener('input', () => {
     if (loadedText !== null) renderSummary();
   });

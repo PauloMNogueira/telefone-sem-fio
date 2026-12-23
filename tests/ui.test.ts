@@ -710,3 +710,113 @@ describe('card list edit', () => {
     expect($('list-edit-title').textContent).toBe('Editing line 1');
   });
 });
+
+describe('card list filter', () => {
+  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+  const cells = (tr: Element) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent);
+  const field = (id: string) => $(id) as HTMLInputElement;
+  const form = () => $('list-edit-form') as HTMLFormElement;
+  const open = (i = 0) => (rows()[i].querySelector('button.row-edit') as HTMLButtonElement).click();
+  const filter = (v: string) => {
+    field('card-filter').value = v;
+    $('card-filter').dispatchEvent(new Event('input'));
+  };
+  const title = () => document.querySelector('#card-list summary')!.textContent;
+
+  it('narrows to one row', async () => {
+    await boot();
+    click('load');
+    filter('brasilia');
+    expect(rows()).toHaveLength(1);
+    expect(cells(rows()[0])[1]).toBe('Brazil');
+    expect(title()).toBe('Cards (1 of 10)');
+  });
+
+  it('filters by front or back in deck order', async () => {
+    await boot();
+    click('load');
+    filter('an');
+    expect(title()).toBe('Cards (5 of 10)');
+    expect(rows().map((r) => cells(r)[1])).toEqual(['France', 'Japan', 'Canada', 'Australia', 'Thailand']);
+  });
+
+  it('shows the empty message and clears', async () => {
+    await boot();
+    click('load');
+    filter('zzz');
+    expect($('card-filter-empty').hidden).toBe(false);
+    expect(rows()).toHaveLength(0);
+    expect(title()).toBe('Cards (0 of 10)');
+    filter('');
+    expect($('card-filter-empty').hidden).toBe(true);
+    expect(rows()).toHaveLength(10);
+    expect(title()).toBe('Cards (10)');
+  });
+
+  it('survives Load', async () => {
+    await boot();
+    click('load');
+    filter('brasilia');
+    click('load');
+    expect(rows()).toHaveLength(1);
+    expect(field('card-filter').value).toBe('brasilia');
+  });
+
+  it('gives every row a distinct data-id', async () => {
+    await boot();
+    click('load');
+    const ids = rows().map((r) => (r as HTMLElement).dataset.id);
+    ids.forEach((id) => expect(id).toBeTruthy());
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('keeps the editor open while filtering and focuses the filter after save', async () => {
+    await boot();
+    click('load');
+    open(0);
+    filter('tokyo');
+    expect(form().hidden).toBe(false);
+    expect(field('list-edit-front').value).toBe('France');
+    expect(field('list-edit-back').value).toBe('Paris');
+    field('list-edit-back').value = 'Paris, FR';
+    form().requestSubmit();
+    expect(form().hidden).toBe(true);
+    expect(($('deck-text') as HTMLTextAreaElement).value).toContain('France :: Paris, FR');
+    expect(document.activeElement).toBe($('card-filter'));
+  });
+
+  it('focuses the row button after Cancel', async () => {
+    await boot();
+    click('load');
+    open(2);
+    click('list-edit-cancel');
+    expect(document.activeElement).toBe(rows()[2].querySelector('button.row-edit'));
+  });
+
+  it('focuses the row button after Escape', async () => {
+    await boot();
+    click('load');
+    open(0);
+    $('list-edit-front').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.activeElement).toBe(rows()[0].querySelector('button.row-edit'));
+  });
+
+  it('focuses the new row after a changed save', async () => {
+    await boot();
+    click('load');
+    open(0);
+    field('list-edit-back').value = 'Paris, FR';
+    form().requestSubmit();
+    const row = rows().find((r) => cells(r)[1] === 'France' && cells(r)[2] === 'Paris, FR')!;
+    expect(document.activeElement).toBe(row.querySelector('button.row-edit'));
+  });
+
+  it('Load does not move focus to a row', async () => {
+    await boot();
+    click('load');
+    open(0);
+    click('load');
+    expect(form().hidden).toBe(true);
+    expect((document.activeElement as HTMLElement).classList.contains('row-edit')).toBe(false);
+  });
+});

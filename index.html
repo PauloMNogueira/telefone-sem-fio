@@ -29,6 +29,11 @@
         <ul id="errors"></ul>
         <details id="card-list" hidden>
           <summary>Cards</summary>
+          <div class="list-filter">
+            <label for="card-filter">Filter</label>
+            <input type="search" id="card-filter" autocomplete="off" />
+          </div>
+          <p id="card-filter-empty" hidden>No cards match the filter.</p>
           <table>
             <thead>
               <tr><th scope="col">Line</th><th scope="col">Front</th><th scope="col">Back</th><th scope="col">Next</th><th scope="col">Interval</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>

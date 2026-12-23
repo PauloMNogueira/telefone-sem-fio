@@ -2,109 +2,112 @@
 
 ## Day
 
-Spec for Day 13 of 30.
+Spec for Day 14 of 30.
 
 ## Goal
 
-Make the **Cards** list usable on a real deck: add a filter box that narrows the rows to cards whose front or back contains the typed text, and return keyboard focus to a sensible place when the list editor closes.
+Let the learner **delete a card from the Cards list**. Add a **Delete card** button inside the list editor. It asks for confirmation, removes the card's line from the saved deck and removes its schedule state.
 
-Since Day 12 the list is how the learner fixes a card that is not due. With the 10-card sample that is easy. With 300 cards, finding the one with the typo means scrolling a long table. A filter fixes that, and it is small: one pure matching function, one input, and a change to the list renderer. The second part fixes a gap in Day 12: after Cancel, Escape or Save in the list editor, focus goes nowhere (the form is hidden while it holds focus), so a keyboard user loses their place.
+Since Day 13 the learner can filter a 300-card deck down to one card and fix it in place. Removing a card still means scrolling the textarea to the right line, deleting it by hand and pressing Load. That also leaves the card's schedule state orphaned in `localStorage` and in every backup from then on. Delete closes that gap with the pieces that already exist: the editor form, the dirty check, the presence check, `confirm()` (already used by Import) and the Day 13 focus helper.
+
+A second small fix: when the list editor is cancelled while the deck has unsaved changes, the row buttons are disabled, so `focusListRow` focuses a disabled button and focus is lost. The fallback must cover that case.
 
 ## Context
 
-State at the end of Day 12 (implemented by Ryan):
+State at the end of Day 13 (implemented by Kelly):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (127 tests, 9 files) and `npm run build` pass. I ran both.
-- `src/overview.ts` (pure): `CardRow { id, line, front, back, next, interval }` and `describeCards(cards, states, today)` returning rows in deck order.
-- `index.html`: `<details id="card-list">` holds a `<summary>`, a `<table>` with `<tbody id="card-rows">`, and `<form id="list-edit-form">` after the table.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (142 tests, 9 files) and `npm run build` pass. I ran both.
+- `src/parser.ts`: `Card { id, front, back, line }` (line is 1-based), `cardId(front, back)`, `parseDeck(text)`. Lines are split on `/\r\n|\r|\n/`.
+- `src/edit.ts` (pure): `editCardText(deckText, card, front, back, cards)` returns `{ ok: true, text, card } | { ok: false, error }`. It checks that `lines[card.line - 1]` still parses to a card with `card.id`, and rejoins lines with `'\n'`. `moveState(states, fromId, toId)` returns a new `States`.
 - `src/app.ts`, inside `init()`:
-  - `renderSummary()` ends by calling `renderCardList()`. `renderSummary()` runs on Load, Import, in-review Edit, list save, returning to the deck view, **New cards per day** changes, and every `input` on the textarea while a deck is loaded.
-  - `renderCardList()` sets `cardList.hidden = cards.length === 0`, writes `Cards (N)` into the `<summary>`, and rebuilds `#card-rows`: five text cells plus a sixth cell with `button.row-edit` (`aria-label="Edit line N"`, disabled while dirty, click calls `openListEditor(row.id)`).
-  - `listEditId` remembers the card being edited. `closeListEditor()` hides the form, clears the error and sets `listEditId = null`. It is called by Cancel, by an Escape `keydown` on the form, at the end of a successful (or unchanged) `saveListEdit()`, and at the start of every `loadDeck()`.
-  - `saveListEdit()` on a changed save calls `loadDeck(result.text)` (which closes the form and re-renders the list) and then `closeListEditor()` again.
-- The rows carry no card id in the DOM today; the click handler closes over `row.id`.
-- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list` and `card list edit` blocks each define local helpers (`rows()`, `cells(tr)`, `open(i)`, `field(id)`, `form()`, `dirty()`).
+  - `listEditId`, `openListEditor(id)`, `closeListEditor()`, `cancelListEditor()` (remembers the id, closes, calls `focusListRow(id)`), `saveListEdit()` (dirty check, then card presence check, then `editCardText`; on a changed save it moves the state, saves deck text and states, sets `deckText.value`, calls `loadDeck`, then closes and calls `focusListRow(finalId)`).
+  - `focusListRow(id)` finds the `<tr>` with `data-id === id` in `#card-rows` and focuses its `button.row-edit`, or `#card-filter` if no row is found.
+  - `renderCardList()` applies the filter (`matchesFilter`) and writes `Cards (N)` or `Cards (M of N)`.
+  - `importBackup()` already calls the global `confirm(...)`. Tests stub it with `vi.stubGlobal('confirm', () => true)`.
+  - `states`, `saveStates`, `saveDeckText`, `loadDeck(text)` exist and are used as above.
+- `index.html`: `#list-edit-form` contains `#list-edit-title`, the two inputs, an `.actions` div with `#list-edit-save` and `#list-edit-cancel`, and `#list-edit-error` (`role="alert"`).
+- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`, and local helpers in the `card list`, `card list edit` and `card list filter` blocks.
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure matching (`src/overview.ts`)
+### 1. Pure functions (`src/edit.ts`)
 
-Add, without changing `describeCards` or `CardRow`:
+Add, without changing `editCardText` or `moveState`:
 
 ```ts
-/** Lowercase, with accents removed, for filtering. */
-export function foldText(text: string): string
-/** True if the query is blank, or if the folded front or back contains the folded, trimmed query. */
-export function matchesFilter(row: Pick<CardRow, 'front' | 'back'>, query: string): boolean
+export type DeleteResult = { ok: true; text: string } | { ok: false; error: string };
+
+/** Removes the deck line of `card`. Pure: nothing is mutated. */
+export function deleteCardLine(deckText: string, card: Card): DeleteResult
+
+/** A copy of `states` without the entry for `id`. */
+export function removeState(states: States, id: string): States
 ```
 
-- `foldText`: `text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()`. So `Brasília` folds to `brasilia`, and `ÉCOLE` to `ecole`.
-- `matchesFilter`: trim the query; an empty (or whitespace-only) query matches every row. Otherwise it is a plain substring test (no regex, no word splitting) on the folded front and the folded back separately; a match in either side is a match. The query is not matched against the `::` separator, the line number, Next or Interval.
-- Both stay pure: no `window`, `document` or `localStorage`.
+- `deleteCardLine`: split `deckText` on `/\r\n|\r|\n/`. If `lines[card.line - 1]` does not parse to a card whose id is `card.id`, return `{ ok: false, error: 'This card is no longer in the saved deck.' }` (the same message and the same check as `editCardText`). Otherwise remove that one line entirely (do not leave a blank line) and return the remaining lines joined with `'\n'`. Comments, blank lines and every other line are kept as they are.
+- `removeState`: if `states[id]` is `undefined`, return `states` itself. Otherwise return a new object without that key. Never mutate the input.
 
 ### 2. Markup (`index.html`)
 
-Inside `#card-list`, between `</summary>` and `<table>`, add:
+In `#list-edit-form`, inside the existing `.actions` div, add after `#list-edit-cancel`:
 
 ```html
-<div class="list-filter">
-  <label for="card-filter">Filter</label>
-  <input type="search" id="card-filter" autocomplete="off" />
-</div>
-<p id="card-filter-empty" hidden>No cards match the filter.</p>
+<button type="button" id="list-edit-delete">Delete card</button>
 ```
 
 Nothing else in the markup changes.
 
 ### 3. Behaviour (`src/app.ts`)
 
-- **Filtering.** `renderCardList()` builds rows only for cards where `matchesFilter(row, cardFilter.value)` is true, still in deck order and still with all six cells as today.
-- **Count.** The `<summary>` reads `Cards (N)` when the trimmed filter is empty, and `Cards (M of N)` when it is not, where M is the number of matching rows and N is `cards.length`. Example: filter `an` on the sample deck gives `Cards (5 of 10)` (France, Japan, Canada, Australia via its back `Canberra`, and Thailand). Do not change the sample deck.
-- **Empty result.** `#card-filter-empty` is visible only when the trimmed filter is non-empty and no row matches. When it is visible the table stays in the page with an empty `<tbody>`.
-- **Live.** An `input` event on `#card-filter` calls `renderCardList()` (not `renderSummary()`).
-- **Persistence within the page.** The filter text is not cleared by Load, Import, edits, or returning to the deck view; it is plain page state, not saved to `localStorage`. The `<details>` open state still survives every re-render.
-- **Editor interaction.** Typing in the filter does not close or change the list editor. If the card being edited is filtered out, the form stays open and Save still works (`saveListEdit` already looks the card up in `cards`, not in the DOM).
-- **Row id in the DOM.** Each `<tr>` gets `tr.dataset.id = row.id` (set with `dataset`, never `innerHTML`), so the renderer and tests can find a card's row.
-- **Focus on close.** When the list editor closes by **Cancel**, **Escape**, or a **successful or unchanged Save**, move focus to the `button.row-edit` in the row whose `data-id` is the edited card's id — for a changed save, the *new* id (`result.card.id`). If that row is not in the table (filtered out), focus `#card-filter` instead. Remember the id before `closeListEditor()` forgets it. When the editor closes because of `loadDeck()` triggered by **Load** or **Import**, do not move focus (it stays where the user put it). The simplest shape is a separate helper, e.g. `focusListRow(id)`, called only from the Cancel, Escape and Save paths.
-- Do not change `saveEdit()` (the in-review editor), the document keyboard handler, scheduling, storage, Undo or the session.
+Add `deleteListCard()`, called by a click on `#list-edit-delete`:
 
-### 4. CSS (`src/style.css`)
+1. If the deck has unsaved changes (`loadedText !== null && deckText.value !== loadedText`), show `The deck has unsaved changes: press Load first.` in `#list-edit-error` and stop (same as Save).
+2. Find the card with `listEditId` in `cards`. If there is none, show `This card is no longer in the saved deck.` and stop.
+3. Ask `confirm(\`Delete "${card.front} :: ${card.back}"? Its schedule is removed too.\`)`. If it returns false, change nothing and keep the form open.
+4. Call `deleteCardLine(loadedText ?? '', card)`. If it is not ok, show its error and stop.
+5. Otherwise: `states = removeState(states, card.id)`, `saveStates(states)`, `saveDeckText(result.text)`, `deckText.value = result.text`, and `loadDeck(result.text)` (which closes the form and re-renders the summary and list).
+6. **Focus after delete.** Before deleting, remember the index of the card's `<tr>` among the rows currently shown in `#card-rows` (with the current filter). After `loadDeck`, focus the `button.row-edit` of the row now at that same index; if there is none, the last row's button; if the table is empty, `#card-filter`.
 
-- `.list-filter` lays out its label and input on one line (flex, small gap, label not shrinking, input taking the remaining width), with a small margin above and below.
-- `#card-filter-empty` uses the same muted look as `#remaining` (`opacity: 0.65`).
-- No other visual changes.
+The deleted card's text is shown only through `confirm()`'s string and is never inserted with `innerHTML`.
+
+Do not adjust the daily new-card counter when a new card is deleted. Do not touch Undo or the session: deletion is only reachable from the deck view.
+
+**Focus fix.** In `focusListRow(id)`, if the matching row's button is missing **or disabled**, focus `#card-filter` instead.
+
+### 4. CSS
+
+None required. If the delete button needs a visual hint, do not add one today.
 
 ### 5. Tests
 
 Existing tests keep their expected values.
 
-New tests in `tests/overview.test.ts`:
+New tests in `tests/edit.test.ts`:
 
-1. `foldText('Brasília')` is `brasilia`; `foldText('ÉCOLE')` is `ecole`.
-2. `matchesFilter` with `''` and with `'   '` is true for any row.
-3. `matchesFilter({ front: 'Brazil', back: 'Brasília' }, 'BRASIL')` is true (accent and case folded); `'zil'` is true (front); `'lima'` is false.
-4. Query trimming: `' paris '` matches `{ front: 'France', back: 'Paris' }`.
-5. Regex characters are literal: `'a.c'` does not match `{ front: 'abc', back: 'x' }` and matches `{ front: 'a.c', back: 'x' }`.
+1. `deleteCardLine` on `'# Capitals\nFrance :: Paris\nJapan :: Tokyo'` with the Japan card (from `parseDeck`) returns `'# Capitals\nFrance :: Paris'`.
+2. Deleting the France card from the same text returns `'# Capitals\nJapan :: Tokyo'`: the comment is kept and no blank line is left.
+3. `\r\n` input: deleting a card from `'A :: 1\r\nB :: 2\r\nC :: 3'` (card B) returns `'A :: 1\nC :: 3'`.
+4. A stale card (its `line` now holds another card or nothing) returns `{ ok: false, error: 'This card is no longer in the saved deck.' }`.
+5. Deleting the only card of `'Solo :: 1'` returns `{ ok: true, text: '' }`.
+6. `removeState` returns a new object without the id and leaves the input object unchanged; with an id that has no state it returns the same object (`toBe`).
 
-New tests in `tests/ui.test.ts` (a new `describe('card list filter', …)` block is fine):
+New tests in `tests/ui.test.ts` (a new `describe('card list delete', …)` block is fine). Stub `confirm` with `vi.stubGlobal` and restore it after each test:
 
-6. After Load, typing `brasilia` into `#card-filter` and dispatching `input` leaves exactly one row (Brazil / Brasília) and the summary reads `Cards (1 of 10)`.
-7. Filter `an`: the summary reads `Cards (5 of 10)` and the rows' Front cells are, in order, `France`, `Japan`, `Canada`, `Australia`, `Thailand`.
-8. A filter that matches nothing (`zzz`) shows `#card-filter-empty`, leaves `#card-rows` empty, and the `<summary>` reads `Cards (0 of 10)`. Clearing the filter (and dispatching `input`) hides the message and shows 10 rows with `Cards (10)`.
-9. The filter survives Load: set `brasilia`, click Load, still one row and `#card-filter` still holds `brasilia`.
-10. Every `<tr>` in `#card-rows` has a non-empty `data-id`, and the ids are distinct.
-11. Editor + filter: open the first row (France), then filter `tokyo`; the form is still open with `France` / `Paris`; change the back to `Paris, FR` and submit; the form closes, the deck text contains `France :: Paris, FR`, and because France is filtered out, `document.activeElement` is `#card-filter`.
-12. Focus on Cancel: with no filter, open the third row, click Cancel; `document.activeElement` is that row's `button.row-edit`.
-13. Focus on Escape: open the first row, dispatch `keydown` `Escape` (bubbling) on `#list-edit-front`; `document.activeElement` is the first row's `button.row-edit`.
-14. Focus after a changed save: open the first row, change the back to `Paris, FR`, submit; `document.activeElement` is the `button.row-edit` of the row whose first text cells read `France` / `Paris, FR` (that is, the re-rendered row with the new id).
-15. Load does not move focus to a row: open the first row, then click Load; the form is hidden and `document.activeElement` is not a `button.row-edit`.
+7. With `confirm` returning true: Load, open the first row (France), click `#list-edit-delete`. The form is hidden, the summary reads `Cards (9)`, no row's Front cell is `France`, the textarea and the saved deck text (`localStorage`, through `loadDeckText()` or the same key the other tests use) no longer contain `France :: Paris`.
+8. The deleted card's state is removed: give France a state first (review it once with Good, return to the deck), then delete it from the list; the saved states no longer have France's id, and the other cards' states are unchanged.
+9. With `confirm` returning false: nothing changes: the form stays open with `France` / `Paris`, the deck text still contains `France :: Paris`, and the list still has 10 rows.
+10. Dirty deck: open the first row, type in the textarea (dispatch `input`), click Delete: `#list-edit-error` reads `The deck has unsaved changes: press Load first.`, `confirm` was not called, nothing is deleted.
+11. The confirm message is `Delete "France :: Paris"? Its schedule is removed too.` (assert the argument the stub received).
+12. Focus after delete: open the third row, delete it; `document.activeElement` is the `button.row-edit` of the row now third in the list (the card that was fourth before).
+13. Focus after deleting the only shown row: filter `brasilia`, open that row, delete it; the summary reads `Cards (0 of 9)`, `#card-filter-empty` is visible, and `document.activeElement` is `#card-filter`.
+14. Focus fix: open the first row, type in the textarea (dispatch `input`) so the row buttons are disabled, click Cancel; `document.activeElement` is `#card-filter`.
 
 All tests must pass with `npm test`.
 
 ### 6. README.md
 
-In the paragraph about the **Cards** list, add one sentence: a **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents. Describe only what exists. Keep the links at the bottom.
+In the paragraph about the **Cards** list, add one sentence: the editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. Describe only what exists. Keep the links at the bottom.
 
 ### 7. DEVIATIONS.md
 
@@ -112,36 +115,33 @@ As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 127 tests; no existing expected values changed.
+1. `npm test` passes with more than 142 tests; no existing expected values changed.
 2. `npm run build` succeeds with no TypeScript errors.
-3. Typing in **Filter** narrows the list live, case- and accent-insensitively, matching front or back only; the `<summary>` shows `Cards (M of N)` while filtering and `Cards (N)` otherwise; a no-match filter shows `No cards match the filter.`.
-4. The filter text survives Load, edits and other re-renders, and is not written to `localStorage`.
-5. After the list editor closes by Cancel, Escape or Save, focus is on the edited card's row button, or on `#card-filter` if that row is filtered out. Load and Import do not move focus.
+3. In the list editor, **Delete card** asks for confirmation; on yes, the card's line disappears from the textarea and saved deck, its state disappears from saved states, the list and summary update, and focus lands on the next shown row (or the last one, or `#card-filter`). On no, nothing changes.
+4. Delete refuses with the existing messages when the deck has unsaved changes or the card is no longer in the saved deck.
+5. Cancelling the list editor while the deck is dirty focuses `#card-filter`.
 6. No card text or id is inserted with `innerHTML`.
-7. `src/edit.ts`, `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts` and `src/storage.ts` are unchanged. `src/overview.ts` only gains `foldText` and `matchesFilter` and still contains no reference to `window`, `document` or `localStorage`.
+7. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts`, `src/storage.ts` and `src/overview.ts` are unchanged. `src/edit.ts` only gains `DeleteResult`, `deleteCardLine` and `removeState`, and stays pure.
 8. Ids, `CardState`, storage keys, the backup format, scheduling and `package.json` dependencies are unchanged.
 
 ## Out of scope
 
-- Sorting, paging, or filtering by Next, Interval, due status or line number.
-- Highlighting the matched text.
-- Saving the filter across page loads.
-- Deleting, adding, suspending or resetting cards; showing or cleaning up orphaned states.
-- Any change to the in-review editor, the keyboard handler, the parser, scheduling, Undo, the daily new-card counter or the backup format.
-- Refactoring `saveEdit()` and `saveListEdit()` to share code.
+- Deleting from the review view, bulk delete, or a delete button in the table rows.
+- Undo of a delete (the confirmation is the safeguard).
+- Cleaning up states that were already orphaned before today (by textarea edits).
+- Adding cards from the list, suspending or resetting cards.
+- Any change to the in-review editor, the keyboard handler, the parser, scheduling, Undo, the daily new-card counter, the filter or the backup format.
+- Refactoring `saveEdit()`, `saveListEdit()` and `deleteListCard()` to share code.
 
 ## Response to deviations
 
-Ryan wrote "None." I agree. I read `src/app.ts`, `index.html`, `src/style.css` and the new `card list edit` tests against the Day 12 spec:
+Kelly wrote "None." I agree. I read `src/overview.ts`, `src/app.ts`, `index.html` and `src/style.css` against the Day 13 spec, and ran the tests and the build:
 
-- The row button, its `aria-label`, the disabled-while-dirty rule and the `createElement`-only construction match Requirement 2.
-- `saveListEdit()` checks dirty, then the card's presence, then `editCardText`, and on a changed save moves the state **before** `loadDeck`, exactly as required. `loadDeck()` closes the form first thing, so every Load, Import, in-review Edit and list save closes it.
-- The Day 11 `cells` helper was changed only to `.slice(0, 5)`, the allowed adjustment; its expected strings are unchanged.
-- All 12 required tests exist and pass: 127 tests, build clean. I ran both.
+- `foldText` and `matchesFilter` are exactly as specified, pure, and use `includes`, so regex characters are literal.
+- `renderCardList()` filters, writes `Cards (M of N)` only when the trimmed filter is non-empty, toggles `#card-filter-empty`, and sets `tr.dataset.id`. The filter input calls `renderCardList` directly.
+- `cancelListEditor()` remembers the id before closing, and Escape and Cancel both go through it. `saveListEdit()` focuses the new id after a changed save. `loadDeck()` does not move focus, so Load and Import leave it alone.
+- 142 tests (15 new, matching the 15 requested), build clean.
 
-Two small observations, neither a deviation from what I asked:
+One small gap, which is mine and not Kelly's: when the editor is cancelled while the deck is dirty, the target row button is disabled, `focus()` on it does nothing, and focus is lost. Today's spec adds the fallback.
 
-- Focus is lost when the list editor closes (the focused input is hidden). The Day 12 spec did not ask for focus handling, so this is my gap, not Ryan's. Today's spec fixes it.
-- After a changed save, `closeListEditor()` runs twice (once inside `loadDeck`, once at the end of `saveListEdit`). It is harmless and idempotent; leave it.
-
-— Bernadette, Architect, Day 12
+— Janitor, Architect, Day 13
