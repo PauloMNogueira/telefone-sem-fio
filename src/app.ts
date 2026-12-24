@@ -1,4 +1,4 @@
-import { editCardText, moveState } from './edit';
+import { deleteCardLine, editCardText, moveState, removeState } from './edit';
 import { parseDeck, type Card, type ParseError } from './parser';
 import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
 import {
@@ -168,7 +168,7 @@ export function init(): () => void {
   function focusListRow(id: string): void {
     const tr = Array.from(cardRows.querySelectorAll<HTMLElement>('tr')).find((r) => r.dataset.id === id);
     const button = tr?.querySelector<HTMLButtonElement>('button.row-edit');
-    (button ?? cardFilter).focus();
+    (button && !button.disabled ? button : cardFilter).focus();
   }
 
   function cancelListEditor(): void {
@@ -215,6 +215,35 @@ export function init(): () => void {
     }
     closeListEditor();
     focusListRow(finalId);
+  }
+
+  function deleteListCard(): void {
+    if (loadedText !== null && deckText.value !== loadedText) {
+      listError.textContent = 'The deck has unsaved changes: press Load first.';
+      return;
+    }
+    const card = cards.find((c) => c.id === listEditId);
+    if (!card) {
+      listError.textContent = 'This card is no longer in the saved deck.';
+      return;
+    }
+    if (!confirm(`Delete "${card.front} :: ${card.back}"? Its schedule is removed too.`)) return;
+    const result = deleteCardLine(loadedText ?? '', card);
+    if (!result.ok) {
+      listError.textContent = result.error;
+      return;
+    }
+    const index = Array.from(cardRows.querySelectorAll<HTMLElement>('tr')).findIndex(
+      (r) => r.dataset.id === card.id,
+    );
+    states = removeState(states, card.id);
+    saveStates(states);
+    saveDeckText(result.text);
+    deckText.value = result.text;
+    loadDeck(result.text);
+    const buttons = Array.from(cardRows.querySelectorAll<HTMLButtonElement>('button.row-edit'));
+    const target = buttons[Math.max(index, 0)] ?? buttons[buttons.length - 1];
+    (target && !target.disabled ? target : cardFilter).focus();
   }
 
   function loadDeck(text: string): void {
@@ -420,6 +449,7 @@ export function init(): () => void {
     saveEdit();
   });
   listCancel.addEventListener('click', cancelListEditor);
+  element('list-edit-delete').addEventListener('click', deleteListCard);
   listForm.addEventListener('submit', (event) => {
     event.preventDefault();
     saveListEdit();

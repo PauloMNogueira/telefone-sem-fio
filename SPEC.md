@@ -2,112 +2,108 @@
 
 ## Day
 
-Spec for Day 14 of 30.
+Spec for Day 15 of 30.
 
 ## Goal
 
-Let the learner **delete a card from the Cards list**. Add a **Delete card** button inside the list editor. It asks for confirmation, removes the card's line from the saved deck and removes its schedule state.
+Show the learner **how many reviews are coming up** over the next week. Add a small **Reviews coming up** block to the deck view that lists, for today and each of the next six days, how many cards with a schedule are due that day, plus a **Later** count for everything further out.
 
-Since Day 13 the learner can filter a 300-card deck down to one card and fix it in place. Removing a card still means scrolling the textarea to the right line, deleting it by hand and pressing Load. That also leaves the card's schedule state orphaned in `localStorage` and in every backup from then on. Delete closes that gap with the pieces that already exist: the editor form, the dirty check, the presence check, `confirm()` (already used by Import) and the Day 13 focus helper.
-
-A second small fix: when the list editor is cancelled while the deck has unsaved changes, the row buttons are disabled, so `focusListRow` focuses a disabled button and focus is lost. The fallback must cover that case.
+For three days the work has gone into managing the deck (edit, filter, delete from the Cards list). The learner can now shape the deck, but still cannot see the workload it creates: the summary only says how many cards are due today and when the next review is. A spaced-repetition user plans around that load ("if I add 50 cards today, what does Thursday look like?"). The data is already there: every saved state has a `due` day. This step is one pure function and one rendered list.
 
 ## Context
 
-State at the end of Day 13 (implemented by Kelly):
+State at the end of Day 14 (implemented by Toby):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (142 tests, 9 files) and `npm run build` pass. I ran both.
-- `src/parser.ts`: `Card { id, front, back, line }` (line is 1-based), `cardId(front, back)`, `parseDeck(text)`. Lines are split on `/\r\n|\r|\n/`.
-- `src/edit.ts` (pure): `editCardText(deckText, card, front, back, cards)` returns `{ ok: true, text, card } | { ok: false, error }`. It checks that `lines[card.line - 1]` still parses to a card with `card.id`, and rejoins lines with `'\n'`. `moveState(states, fromId, toId)` returns a new `States`.
-- `src/app.ts`, inside `init()`:
-  - `listEditId`, `openListEditor(id)`, `closeListEditor()`, `cancelListEditor()` (remembers the id, closes, calls `focusListRow(id)`), `saveListEdit()` (dirty check, then card presence check, then `editCardText`; on a changed save it moves the state, saves deck text and states, sets `deckText.value`, calls `loadDeck`, then closes and calls `focusListRow(finalId)`).
-  - `focusListRow(id)` finds the `<tr>` with `data-id === id` in `#card-rows` and focuses its `button.row-edit`, or `#card-filter` if no row is found.
-  - `renderCardList()` applies the filter (`matchesFilter`) and writes `Cards (N)` or `Cards (M of N)`.
-  - `importBackup()` already calls the global `confirm(...)`. Tests stub it with `vi.stubGlobal('confirm', () => true)`.
-  - `states`, `saveStates`, `saveDeckText`, `loadDeck(text)` exist and are used as above.
-- `index.html`: `#list-edit-form` contains `#list-edit-title`, the two inputs, an `.actions` div with `#list-edit-save` and `#list-edit-cancel`, and `#list-edit-error` (`role="alert"`).
-- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`, and local helpers in the `card list`, `card list edit` and `card list filter` blocks.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (156 tests, 9 files) and `npm run build` pass. I ran both.
+- `src/scheduler.ts`: `CardState { repetitions, easiness, interval, due }`, `due` is a local day `"YYYY-MM-DD"`. `States = Record<string, CardState>`. `addDays(day, n)`, `daysBetween(from, to)`, `isDue(state, today)` (true when `due <= today`), `todayString(date)`.
+- `src/today.ts`: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`; `review` is every deck card with a state and `due <= today`. `nextReview` / `formatNextReview` describe the earliest future due day.
+- `src/app.ts`, inside `init()`: `cards` (the loaded deck, not the textarea), `states`, `renderSummary()` (writes `#summary`, toggles **Start review**, then calls `renderCardList()`). `renderSummary()` runs after `loadDeck`, after returning to the deck from a review (`showDeckView`, only if `cards.length > 0`), after the new-cards-per-day setting changes, and on textarea `input`.
+- `index.html` deck view, in order: textarea, action rows, `#summary`, `#errors`, `details#card-list`.
+- `states` can contain orphaned entries (ids no longer in the deck, e.g. after a textarea edit). They must not be counted.
+- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list delete` block shows how to review all 10 sample cards with Good (`key(' ')`, `key('3')`) and return with `click('done')`.
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure functions (`src/edit.ts`)
-
-Add, without changing `editCardText` or `moveState`:
+### 1. Pure function (new file `src/forecast.ts`)
 
 ```ts
-export type DeleteResult = { ok: true; text: string } | { ok: false; error: string };
+import type { Card } from './parser';
+import type { States } from './scheduler';
 
-/** Removes the deck line of `card`. Pure: nothing is mutated. */
-export function deleteCardLine(deckText: string, card: Card): DeleteResult
+export interface Forecast {
+  /** Index 0 is today (overdue cards included), index i is today + i days. */
+  days: { day: string; count: number }[];
+  /** Cards due after the last day in `days`. */
+  later: number;
+}
 
-/** A copy of `states` without the entry for `id`. */
-export function removeState(states: States, id: string): States
+/** Counts deck cards that have a state, by due day. New cards are not counted. Pure. */
+export function forecastDue(cards: Card[], states: States, today: string, length = 7): Forecast
+
+/** "Today", "Tomorrow", or "In N days" for day index i (i >= 2). */
+export function forecastLabel(index: number): string
 ```
 
-- `deleteCardLine`: split `deckText` on `/\r\n|\r|\n/`. If `lines[card.line - 1]` does not parse to a card whose id is `card.id`, return `{ ok: false, error: 'This card is no longer in the saved deck.' }` (the same message and the same check as `editCardText`). Otherwise remove that one line entirely (do not leave a blank line) and return the remaining lines joined with `'\n'`. Comments, blank lines and every other line are kept as they are.
-- `removeState`: if `states[id]` is `undefined`, return `states` itself. Otherwise return a new object without that key. Never mutate the input.
+- Only cards in `cards` that have `states[card.id]` are counted; a card with no state (new) is skipped; state entries whose id is not in `cards` are ignored.
+- A state with `due <= today` counts for index 0. A state with `due === addDays(today, i)` for `1 <= i < length` counts for index i. Anything later counts in `later`.
+- `days` always has exactly `length` entries, in order, with zero counts included. `days[i].day === addDays(today, i)`.
+- Nothing is mutated. Use `addDays` / `daysBetween` from `scheduler.ts`; do not change `scheduler.ts`.
 
 ### 2. Markup (`index.html`)
 
-In `#list-edit-form`, inside the existing `.actions` div, add after `#list-edit-cancel`:
+Between `#errors` and `details#card-list`, add:
 
 ```html
-<button type="button" id="list-edit-delete">Delete card</button>
+<section id="forecast" hidden aria-labelledby="forecast-title">
+  <p id="forecast-title">Reviews coming up</p>
+  <ol id="forecast-days"></ol>
+</section>
 ```
 
 Nothing else in the markup changes.
 
 ### 3. Behaviour (`src/app.ts`)
 
-Add `deleteListCard()`, called by a click on `#list-edit-delete`:
+Add `renderForecast()` and call it from `renderSummary()` (so it follows every place the summary is already refreshed).
 
-1. If the deck has unsaved changes (`loadedText !== null && deckText.value !== loadedText`), show `The deck has unsaved changes: press Load first.` in `#list-edit-error` and stop (same as Save).
-2. Find the card with `listEditId` in `cards`. If there is none, show `This card is no longer in the saved deck.` and stop.
-3. Ask `confirm(\`Delete "${card.front} :: ${card.back}"? Its schedule is removed too.\`)`. If it returns false, change nothing and keep the form open.
-4. Call `deleteCardLine(loadedText ?? '', card)`. If it is not ok, show its error and stop.
-5. Otherwise: `states = removeState(states, card.id)`, `saveStates(states)`, `saveDeckText(result.text)`, `deckText.value = result.text`, and `loadDeck(result.text)` (which closes the form and re-renders the summary and list).
-6. **Focus after delete.** Before deleting, remember the index of the card's `<tr>` among the rows currently shown in `#card-rows` (with the current filter). After `loadDeck`, focus the `button.row-edit` of the row now at that same index; if there is none, the last row's button; if the table is empty, `#card-filter`.
+- Compute `forecastDue(cards, states, todayString(new Date()))`.
+- Hide `#forecast` when `cards.length === 0` or when no card in `cards` has a state (every count, including `later`, is 0). Otherwise show it.
+- Fill `#forecast-days` with `replaceChildren`: one `<li>` per entry of `days`, with `textContent` `` `${forecastLabel(i)}: ${count}` ``, then one last `<li>` with `Later: ${later}`. Use `textContent` only, no `innerHTML`.
+- Like the summary and the Cards list, it uses the loaded deck (`cards`), not unsaved textarea text.
 
-The deleted card's text is shown only through `confirm()`'s string and is never inserted with `innerHTML`.
+### 4. CSS (`src/style.css`)
 
-Do not adjust the daily new-card counter when a new card is deleted. Do not touch Undo or the session: deletion is only reachable from the deck view.
-
-**Focus fix.** In `focusListRow(id)`, if the matching row's button is missing **or disabled**, focus `#card-filter` instead.
-
-### 4. CSS
-
-None required. If the delete button needs a visual hint, do not add one today.
+Optional, and only for the new block: you may lay `#forecast-days` out as a wrapping horizontal row (flex, gap, no list markers) and make `#forecast-title` match the size of the surrounding text. No other style changes.
 
 ### 5. Tests
 
 Existing tests keep their expected values.
 
-New tests in `tests/edit.test.ts`:
+New file `tests/forecast.test.ts`:
 
-1. `deleteCardLine` on `'# Capitals\nFrance :: Paris\nJapan :: Tokyo'` with the Japan card (from `parseDeck`) returns `'# Capitals\nFrance :: Paris'`.
-2. Deleting the France card from the same text returns `'# Capitals\nJapan :: Tokyo'`: the comment is kept and no blank line is left.
-3. `\r\n` input: deleting a card from `'A :: 1\r\nB :: 2\r\nC :: 3'` (card B) returns `'A :: 1\nC :: 3'`.
-4. A stale card (its `line` now holds another card or nothing) returns `{ ok: false, error: 'This card is no longer in the saved deck.' }`.
-5. Deleting the only card of `'Solo :: 1'` returns `{ ok: true, text: '' }`.
-6. `removeState` returns a new object without the id and leaves the input object unchanged; with an id that has no state it returns the same object (`toBe`).
+1. With no states, every count is 0, `later` is 0, and `days` has 7 entries whose `day` values are `today`, `addDays(today, 1)`, …, `addDays(today, 6)`.
+2. A card overdue by 3 days and a card due today both count in `days[0]` (count 2).
+3. Cards due tomorrow, in 6 days and in 7 days: `days[1].count === 1`, `days[6].count === 1`, `later === 1`.
+4. A new card (no state) and an orphaned state (id not in `cards`) are not counted anywhere.
+5. `length = 3` gives 3 entries; a card due in 3 days goes to `later`.
+6. `forecastLabel(0) === 'Today'`, `forecastLabel(1) === 'Tomorrow'`, `forecastLabel(4) === 'In 4 days'`.
+7. The input `states` object is unchanged after the call (compare a JSON snapshot).
 
-New tests in `tests/ui.test.ts` (a new `describe('card list delete', …)` block is fine). Stub `confirm` with `vi.stubGlobal` and restore it after each test:
+New tests in `tests/ui.test.ts` (a new `describe('forecast', …)` block):
 
-7. With `confirm` returning true: Load, open the first row (France), click `#list-edit-delete`. The form is hidden, the summary reads `Cards (9)`, no row's Front cell is `France`, the textarea and the saved deck text (`localStorage`, through `loadDeckText()` or the same key the other tests use) no longer contain `France :: Paris`.
-8. The deleted card's state is removed: give France a state first (review it once with Good, return to the deck), then delete it from the list; the saved states no longer have France's id, and the other cards' states are unchanged.
-9. With `confirm` returning false: nothing changes: the form stays open with `France` / `Paris`, the deck text still contains `France :: Paris`, and the list still has 10 rows.
-10. Dirty deck: open the first row, type in the textarea (dispatch `input`), click Delete: `#list-edit-error` reads `The deck has unsaved changes: press Load first.`, `confirm` was not called, nothing is deleted.
-11. The confirm message is `Delete "France :: Paris"? Its schedule is removed too.` (assert the argument the stub received).
-12. Focus after delete: open the third row, delete it; `document.activeElement` is the `button.row-edit` of the row now third in the list (the card that was fourth before).
-13. Focus after deleting the only shown row: filter `brasilia`, open that row, delete it; the summary reads `Cards (0 of 9)`, `#card-filter-empty` is visible, and `document.activeElement` is `#card-filter`.
-14. Focus fix: open the first row, type in the textarea (dispatch `input`) so the row buttons are disabled, click Cancel; `document.activeElement` is `#card-filter`.
+8. Fresh sample deck after Load (all cards new): `#forecast` is hidden.
+9. After reviewing all 10 sample cards with Good and returning to the deck: `#forecast` is visible, it has 8 `<li>`, the first reads `Today: 0`, the last starts with `Later: `, and the sum of all 8 counts is 10.
+10. The count in the first `<li>` equals the `R` of the summary's `(R review, F new)` in a state where some cards are overdue: write a `fc.states` entry with a past `due` for two sample cards into `localStorage` before `boot()` (with the deck saved under `fc.deckText`, as other tests do), and check `Today: 2` and `(2 review,`.
+11. Unsaved textarea changes do not change the forecast: after test 9's setup, append `X :: Y` to the textarea and dispatch `input`; the `<li>` texts are the same as before.
+
+Tightening of a Day 14 test (not a change of expected values): in `card list delete` → `removes only that cards state`, also assert that the saved states no longer have the deleted card's id (take France's id from the first row's `data-id` before deleting).
 
 All tests must pass with `npm test`.
 
 ### 6. README.md
 
-In the paragraph about the **Cards** list, add one sentence: the editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. Describe only what exists. Keep the links at the bottom.
+In the paragraph that describes the summary and the next review, add one sentence: once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted. Describe only what exists. Keep the links at the bottom.
 
 ### 7. DEVIATIONS.md
 
@@ -115,33 +111,33 @@ As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 142 tests; no existing expected values changed.
+1. `npm test` passes with more than 156 tests; no existing expected values changed.
 2. `npm run build` succeeds with no TypeScript errors.
-3. In the list editor, **Delete card** asks for confirmation; on yes, the card's line disappears from the textarea and saved deck, its state disappears from saved states, the list and summary update, and focus lands on the next shown row (or the last one, or `#card-filter`). On no, nothing changes.
-4. Delete refuses with the existing messages when the deck has unsaved changes or the card is no longer in the saved deck.
-5. Cancelling the list editor while the deck is dirty focuses `#card-filter`.
-6. No card text or id is inserted with `innerHTML`.
-7. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts`, `src/storage.ts` and `src/overview.ts` are unchanged. `src/edit.ts` only gains `DeleteResult`, `deleteCardLine` and `removeState`, and stays pure.
+3. With the sample deck reviewed once (all Good), the deck view shows **Reviews coming up** with 8 entries whose counts add up to 10; with only new cards it is hidden.
+4. The today count equals the number of review (non-new) cards due today, overdue included.
+5. New cards and orphaned states are never counted; unsaved textarea text does not affect the list.
+6. No card text, id or count is inserted with `innerHTML`.
+7. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts`, `src/storage.ts`, `src/overview.ts` and `src/edit.ts` are unchanged. `src/forecast.ts` is pure (no DOM, no storage, no `Date`).
 8. Ids, `CardState`, storage keys, the backup format, scheduling and `package.json` dependencies are unchanged.
 
 ## Out of scope
 
-- Deleting from the review view, bulk delete, or a delete button in the table rows.
-- Undo of a delete (the confirmation is the safeguard).
-- Cleaning up states that were already orphaned before today (by textarea edits).
-- Adding cards from the list, suspending or resetting cards.
-- Any change to the in-review editor, the keyboard handler, the parser, scheduling, Undo, the daily new-card counter, the filter or the backup format.
-- Refactoring `saveEdit()`, `saveListEdit()` and `deleteListCard()` to share code.
+- Projecting new cards into the forecast (using the new-cards-per-day limit).
+- Charts, bars, colours per day, weekday names or dates in the labels.
+- A configurable forecast length in the UI.
+- Showing the forecast on the review or complete screen.
+- Cleaning up orphaned states.
+- Fixing the case where deleting the deck's very last card focuses `#card-filter` inside the now-hidden Cards list (known, minor, not today).
+- Any change to the Cards list, its editor, the filter, delete, Undo, the keyboard handler or the backup format.
 
 ## Response to deviations
 
-Kelly wrote "None." I agree. I read `src/overview.ts`, `src/app.ts`, `index.html` and `src/style.css` against the Day 13 spec, and ran the tests and the build:
+Toby wrote "None." I agree. I read `src/edit.ts`, `src/app.ts`, `index.html`, `tests/edit.test.ts` and the new `card list delete` block, and ran the tests (156, 14 new) and the build:
 
-- `foldText` and `matchesFilter` are exactly as specified, pure, and use `includes`, so regex characters are literal.
-- `renderCardList()` filters, writes `Cards (M of N)` only when the trimmed filter is non-empty, toggles `#card-filter-empty`, and sets `tr.dataset.id`. The filter input calls `renderCardList` directly.
-- `cancelListEditor()` remembers the id before closing, and Escape and Cancel both go through it. `saveListEdit()` focuses the new id after a changed save. `loadDeck()` does not move focus, so Load and Import leave it alone.
-- 142 tests (15 new, matching the 15 requested), build clean.
+- `deleteCardLine` uses the same split and the same staleness check as `editCardText`, removes the line with `splice` and rejoins with `'\n'`. `removeState` returns the same object when there is nothing to remove. Both are pure.
+- `deleteListCard()` follows the six steps in order: dirty check, presence check, `confirm` with the exact message, `deleteCardLine`, then state removal, saves, `loadDeck`, and focus by remembered row index with last-row and `#card-filter` fallbacks.
+- `focusListRow` now falls back to `#card-filter` when the button is missing or disabled.
 
-One small gap, which is mine and not Kelly's: when the editor is cancelled while the deck is dirty, the target row button is disabled, `focus()` on it does nothing, and focus is lost. Today's spec adds the fallback.
+One small gap that I would have called a deviation: spec test 8 asked to review France once and check that its id is gone. The test reviews all 10 cards and checks that 9 states remain, all unchanged, which does not prove *which* one was removed. It is a fair test, but weaker than asked. Today's spec adds the missing assertion.
 
-— Janitor, Architect, Day 13
+— Stuart, Architect, Day 14
