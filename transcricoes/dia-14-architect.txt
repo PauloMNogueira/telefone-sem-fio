@@ -1,0 +1,664 @@
+=== session start · model claude-opus-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[thinking] 
+
+[tool_use Bash] {"command": "ls -la && cat SPEC.md DEVIATIONS.md && cat README.md && ls -R | grep -v node_modules | head -80", "description": "Explore repo and read spec, deviations, readme"}
+
+[tool_result] total 224
+drwxr-xr-x@ 16 paulonogueira  wheel    512 24 dez 08:31 .
+drwxr-xr-x@  5 paulonogueira  wheel    160 24 dez 08:30 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 24 dez 08:30 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 23 dez 08:33 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel     37 24 dez 08:31 DEVIATIONS.md
+-rw-r--r--@  1 paulonogueira  wheel   4553 24 dez 08:30 index.html
+drwxr-xr-x@ 68 paulonogueira  wheel   2176 24 dez 08:31 node_modules
+-rw-r--r--@  1 paulonogueira  wheel  61500 24 dez 08:30 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 23 dez 08:33 package.json
+-rw-r--r--@  1 paulonogueira  wheel    147 23 dez 08:33 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   3987 24 dez 08:30 README.md
+-rw-r--r--@  1 paulonogueira  wheel  11538 23 dez 08:33 SPEC.md
+drwxr-xr-x@ 14 paulonogueira  wheel    448 23 dez 08:33 src
+drwxr-xr-x@ 11 paulonogueira  wheel    352 24 dez 08:31 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 23 dez 08:33 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 23 dez 08:33 vite.config.ts
+# SPEC.md
+
+## Day
+
+Spec for Day 14 of 30.
+
+## Goal
+
+Let the learner **delete a card from the Cards list**. Add a **Delete card** button inside the list editor. It asks for confirmation, removes the card's line from the saved deck and removes its schedule state.
+
+Since Day 13 the learner can filter a 300-card deck down to one card and fix it in place. Removing a card still means scrolling the textarea to the right line, deleting it by hand and pressing Load. That also leaves the card's schedule state orphaned in `localStorage` and in every backup from then on. Delete closes that gap with the pieces that already exist: the editor form, the dirty check, the presence check, `confirm()` (already used by Import) and the Day 13 focus helper.
+
+A second small fix: when the list editor is cancelled while the deck has unsaved changes, the row buttons are disabled, so `focusListRow` focuses a disabled button and focus is lost. The fallback must cover that case.
+
+## Context
+
+State at the end of Day 13 (implemented by Kelly):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (142 tests, 9 files) and `npm run build` pass. I ran both.
+- `src/parser.ts`: `Card { id, front, back, line }` (line is 1-based), `cardId(front, back)`, `parseDeck(text)`. Lines are split on `/\r\n|\r|\n/`.
+- `src/edit.ts` (pure): `editCardText(deckText, card, front, back, cards)` returns `{ ok: true, text, card } | { ok: false, error }`. It checks that `lines[card.line - 1]` still parses to a card with `card.id`, and rejoins lines with `'\n'`. `moveState(states, fromId, toId)` returns a new `States`.
+- `src/app.ts`, inside `init()`:
+  - `listEditId`, `openListEditor(id)`, `closeListEditor()`, `cancelListEditor()` (remembers the id, closes, calls `focusListRow(id)`), `saveListEdit()` (dirty check, then card presence check, then `editCardText`; on a changed save it moves the state, saves deck text and states, sets `deckText.value`, calls `loadDeck`, then closes and calls `focusListRow(finalId)`).
+  - `focusListRow(id)` finds the `<tr>` with `data-id === id` in `#card-rows` and focuses its `button.row-edit`, or `#card-filter` if no row is found.
+  - `renderCardList()` applies the filter (`matchesFilter`) and writes `Cards (N)` or `Cards (M of N)`.
+  - `importBackup()` already calls the global `confirm(...)`. Tests stub it with `vi.stubGlobal('confirm', () => true)`.
+  - `states`, `saveStates`, `saveDeckText`, `loadDeck(text)` exist and are used as above.
+- `index.html`: `#list-edit-form` contains `#list-edit-title`, the two inputs, an `.actions` div with `#list-edit-save` and `#list-edit-cancel`, and `#list-edit-error` (`role="alert"`).
+- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`, and local helpers in the `card list`, `card list edit` and `card list filter` blocks.
+- The sandbox cannot open a local port. Rely on the jsdom tests.
+
+## Requirements
+
+### 1. Pure functions (`src/
+… [13507 chars truncated]
+
+[tool_use Bash] {"command": "ls src tests && wc -l src/* tests/* && cat src/edit.ts && cat PROPOSALS.md && npm test 2>&1 | tail -20 && npm run build 2>&1 | tail -8", "description": "List files, read edit.ts, run tests and build"}
+
+[tool_result] src:
+app.ts
+backup.ts
+edit.ts
+main.ts
+overview.ts
+parser.ts
+sample.ts
+scheduler.ts
+session.ts
+storage.ts
+style.css
+today.ts
+
+tests:
+backup.test.ts
+edit.test.ts
+overview.test.ts
+parser.test.ts
+scheduler.test.ts
+session.test.ts
+storage.test.ts
+today.test.ts
+ui.test.ts
+     512 src/app.ts
+      38 src/backup.ts
+      64 src/edit.ts
+       3 src/main.ts
+      46 src/overview.ts
+      67 src/parser.ts
+      12 src/sample.ts
+     122 src/scheduler.ts
+      63 src/session.ts
+      88 src/storage.ts
+     155 src/style.css
+      61 src/today.ts
+      36 tests/backup.test.ts
+     105 tests/edit.test.ts
+      68 tests/overview.test.ts
+      82 tests/parser.test.ts
+     153 tests/scheduler.test.ts
+      79 tests/session.test.ts
+      45 tests/storage.test.ts
+      70 tests/today.test.ts
+     943 tests/ui.test.ts
+    2812 total
+import { cardId, parseDeck, type Card } from './parser';
+import type { States } from './scheduler';
+
+export type EditResult = { ok: true; text: string; card: Card } | { ok: false; error: string };
+
+/** Rewrites the deck line of `card` with new text. Pure: nothing is mutated. */
+export function editCardText(
+  deckText: string,
+  card: Card,
+  front: string,
+  back: string,
+  cards: Card[],
+): EditResult {
+  front = front.trim();
+  back = back.trim();
+  if (front === '' || back === '') return { ok: false, error: 'Both sides need text.' };
+  if (front.includes('::')) return { ok: false, error: 'The front cannot contain "::".' };
+  if (/[\r\n]/.test(front) || /[\r\n]/.test(back)) {
+    return { ok: false, error: 'A card must fit on one line.' };
+  }
+  const id = cardId(front, back);
+  if (cards.some((other) => other.id === id && other.id !== card.id)) {
+    return { ok: false, error: 'Another card already has this text.' };
+  }
+  const lines = deckText.split(/\r\n|\r|\n/);
+  const existing = parseDeck(lines[card.line - 1] ?? '').cards[0];
+  if (!existing || existing.id !== card.id) {
+    return { ok: false, error: 'This card is no longer in the saved deck.' };
+  }
+  if (id === card.id) return { ok: true, text: deckText, card };
+
+  lines[card.line - 1] = `${front} :: ${back}`;
+  return { ok: true, text: lines.join('\n'), card: { id, front, back, line: card.line } };
+}
+
+/** Stores the state of `fromId` under `toId`. */
+export function moveState(states: States, fromId: string, toId: string): States {
+  if (fromId === toId || states[fromId] === undefined) return states;
+  const next: States = { ...states };
+  next[toId] = next[fromId];
+  delete next[fromId];
+  return next;
+}
+
+export type DeleteResult = { ok: true; text: string } | { ok: false; error: string };
+
+/** Removes the deck line of `card`. Pure: nothing is mutated. */
+export function deleteCardLine(deckText: string, card: Card): DeleteResult {
+  const lines = deckText.split(/\r\n|\r|\n/);
+  const existing = parseDeck(lines[card.line - 1] ?? '').cards[0];
+  if (!existing || existing.id !== card.id) {
+    return { ok: false, error: 'This card is no longer in the saved deck.' };
+  }
+  lines.splice(card.line - 1, 1);
+  return { ok: true, text: lines.join('\n') };
+}
+
+/** A copy of `states` without the entry for `id`. */
+export function removeState(states: States, id: string): States {
+  if (states[id] === undefined) return states;
+  const next: States = { ...states };
+  delete next[id];
+  return next;
+}
+# Proposals to change the constitution
+
+Append only. Sign each proposal with your day and role. Proposals are never applied during the experiment.
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-14
+
+
+ Test Files  9 passed (9)
+      Tests  156 passed (156)
+   Start at  08:31:43
+   Duration  591ms (environment 43%, tests 40%, import 9%, transform 6%, worker 2%)
+
+✓ 15 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  4.65 kB │ gzip: 1.24 kB
+dist/assets/index-CW_cktBf.css   1.74 kB │ gzip: 0.73 kB
+dist/assets/index-Nm4lyTfK.js   15.33 kB │ gzip: 5.97 kB
+
+✓ bui
+… [10 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "grep -n \"deleteListCard\\|focusListRow\\|list-edit-delete\\|confirm\" src/app.ts index.html && grep -n \"describe(\\|  it(\" tests/ui.test.ts | tail -40", "description": "Locate delete code and test names"}
+
+[tool_result] src/app.ts:168:  function focusListRow(id: string): void {
+src/app.ts:177:    if (id !== null) focusListRow(id);
+src/app.ts:217:    focusListRow(finalId);
+src/app.ts:220:  function deleteListCard(): void {
+src/app.ts:230:    if (!confirm(`Delete "${card.front} :: ${card.back}"? Its schedule is removed too.`)) return;
+src/app.ts:414:    if (!confirm('Replace your current deck and progress with this backup?')) return;
+src/app.ts:452:  element('list-edit-delete').addEventListener('click', deleteListCard);
+index.html:52:              <button type="button" id="list-edit-delete">Delete card</button>
+485:  it('disables Undo after a successful edit', async () => {
+497:describe('card list', () => {
+504:  it('is hidden before Load and lists the loaded deck after', async () => {
+514:  it('shows Tomorrow and 1d after a session', async () => {
+526:  it('keeps open state across re-renders', async () => {
+535:  it('renders card text as text', async () => {
+543:  it('ignores unsaved edits', async () => {
+553:describe('card list edit', () => {
+568:  it('puts an Edit button in every row', async () => {
+582:  it('opens the form for a row', async () => {
+593:  it('saves a change', async () => {
+606:  it('keeps the schedule', async () => {
+623:  it('shows errors and changes nothing', async () => {
+640:  it('closes on an unchanged save', async () => {
+650:  it('disables buttons while dirty', async () => {
+662:  it('refuses to save while dirty', async () => {
+675:  it('closes on Cancel and Escape', async () => {
+686:  it('closes on Load', async () => {
+694:  it('survives other re-renders', async () => {
+704:  it('treats card text as text', async () => {
+714:describe('card list filter', () => {
+726:  it('narrows to one row', async () => {
+735:  it('filters by front or back in deck order', async () => {
+743:  it('shows the empty message and clears', async () => {
+756:  it('survives Load', async () => {
+765:  it('gives every row a distinct data-id', async () => {
+773:  it('keeps the editor open while filtering and focuses the filter after save', async () => {
+788:  it('focuses the row button after Cancel', async () => {
+796:  it('focuses the row button after Escape', async () => {
+804:  it('focuses the new row after a changed save', async () => {
+814:  it('Load does not move focus to a row', async () => {
+824:describe('card list delete', () => {
+845:  it('deletes the card after confirming', async () => {
+858:  it('removes only that cards state', async () => {
+877:  it('changes nothing when declined', async () => {
+890:  it('refuses when the deck is dirty', async () => {
+902:  it('asks with the card text', async () => {
+911:  it('focuses the row that takes its place', async () => {
+922:  it('focuses the filter when no row is left', async () => {
+935:  it('focuses the filter when cancelling with unsaved changes', async () => {
+
+[tool_use Bash] {"command": "sed -n 1,260p src/app.ts && sed -n 824,943p tests/ui.test.ts && sed -n 60,105p tests/edit.test.ts", "description": "Read app.ts top half and new tests"}
+
+[tool_result] import { deleteCardLine, editCardText, moveState, removeState } from './edit';
+import { parseDeck, type Card, type ParseError } from './parser';
+import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+import {
+  loadDeckText,
+  loadNewPerDay,
+  loadNewSeen,
+  loadStates,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+} from './storage';
+import { describeCards, matchesFilter } from './overview';
+import { formatNextReview, nextReview, selectToday } from './today';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  hide,
+  isRevealed,
+  remaining,
+  replaceCard,
+  reveal as revealSession,
+  type Session,
+} from './session';
+import { SAMPLE_DECK } from './sample';
+import './style.css';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`Missing element #${id}`);
+  return found as T;
+}
+
+/** In keyboard order: keys 1 to 4. */
+const GRADES: Grade[] = ['again', 'hard', 'good', 'easy'];
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Wires the page to the DOM. Returns a function that removes the document-level listener. */
+export function init(): () => void {
+  const deckView = element('deck-view');
+  const deckText = element<HTMLTextAreaElement>('deck-text');
+  const loadButton = element<HTMLButtonElement>('load');
+  const startButton = element<HTMLButtonElement>('start');
+  const exportButton = element<HTMLButtonElement>('export');
+  const importButton = element<HTMLButtonElement>('import');
+  const importFile = element<HTMLInputElement>('import-file');
+  const newPerDayInput = element<HTMLInputElement>('new-per-day');
+  const summary = element('summary');
+  const errorList = element('errors');
+  const cardList = element<HTMLDetailsElement>('card-list');
+  const cardListTitle = element('card-list').querySelector('summary')!;
+  const cardRows = element('card-rows');
+  const cardFilter = element<HTMLInputElement>('card-filter');
+  const filterEmpty = element('card-filter-empty');
+
+  const listForm = element<HTMLFormElement>('list-edit-form');
+  const listTitle = element('list-edit-title');
+  const listFront = element<HTMLInputElement>('list-edit-front');
+  const listBack = element<HTMLInputElement>('list-edit-back');
+  const listError = element('list-edit-error');
+  const listCancel = element<HTMLButtonElement>('list-edit-cancel');
+
+  const reviewView = element('review-view');
+  const backLink = element<HTMLAnchorElement>('back');
+  const cardPanel = element('card');
+  const remainingText = element('remaining');
+  const front = element('front');
+  const answer = element('answer');
+  const showButton = element<HTMLButtonElement>('show');
+  const gradeButtons = element('grades');
+  const completePanel = element('complete');
+  const sessionSummary = element('session-summary');
+  const nextReviewText = element('next-review');
+  const doneButton = element<HTMLButtonElement>('done');
+  const undoButton = element<HTMLButtonElement>('undo');
+  const editButton = element<HTMLButtonElement>('edit');
+  const editForm = element<HTMLFormElement>('edit-form');
+  const editFront = element<HTMLInputElement>('edit-front');
+  const editBack = element<HTMLInputElement>('edit-back');
+  const editError = element('edit-error');
+  const editCancel = element<HTMLButtonElement>('edit-cancel');
+
+  let states: States = loadStates();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+  let loadedText: string | null = null;
+  let listEditId: string | null = null;
+  const history: { session: Session; states: States; newSeen: number; grade: Grade }[] = [];
+
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(car
+… [11358 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 260,512p src/app.ts && cat src/storage.ts | head -40 && cat index.html", "description": "Read rest of app.ts, storage, html"}
+
+[tool_result]     reviewView.hidden = true;
+    deckView.hidden = false;
+    if (cards.length > 0) renderSummary();
+  }
+
+  function startReview(): void {
+    const { review, fresh } = selection();
+    const due = [...review, ...fresh];
+    if (due.length === 0 || (loadedText !== null && deckText.value !== loadedText)) {
+      renderSummary();
+      return;
+    }
+    history.length = 0;
+    session = createSession(due);
+    deckView.hidden = true;
+    reviewView.hidden = false;
+    renderCard();
+  }
+
+  function renderCard(): void {
+    closeEditor();
+    undoButton.disabled = history.length === 0;
+    const card = current(session);
+    cardPanel.hidden = !card;
+    completePanel.hidden = Boolean(card);
+    if (!card) {
+      const counts = { again: 0, hard: 0, good: 0, easy: 0 };
+      for (const entry of history) counts[entry.grade]++;
+      sessionSummary.textContent =
+        `${plural(history.length, 'grade')}: ${counts.again} Again, ${counts.hard} Hard, ` +
+        `${counts.good} Good, ${counts.easy} Easy.`;
+      const next = nextReview(cards, states, todayString(new Date()));
+      nextReviewText.textContent = next ? formatNextReview(next, todayString(new Date())) : '';
+      nextReviewText.hidden = next === null;
+      doneButton.focus();
+      return;
+    }
+
+    remainingText.textContent = `${plural(remaining(session), 'card')} remaining`;
+    front.textContent = card.front;
+    // The back stays out of the page until it is revealed.
+    answer.textContent = '';
+    answer.hidden = true;
+    showButton.hidden = false;
+    gradeButtons.hidden = true;
+    showButton.focus();
+  }
+
+  function reveal(): void {
+    const card = current(session);
+    if (!card || isRevealed(session)) return;
+    session = revealSession(session);
+    answer.textContent = card.back;
+    answer.hidden = false;
+    showButton.hidden = true;
+    gradeButtons.hidden = false;
+    const previews = previewIntervals(states[card.id], todayString(new Date()));
+    for (const button of gradeButtons.querySelectorAll<HTMLButtonElement>('button')) {
+      const span = button.querySelector('.interval');
+      if (span) span.textContent = formatInterval(previews[button.dataset.grade as Grade]);
+    }
+  }
+
+  function closeEditor(): void {
+    editForm.hidden = true;
+    editError.textContent = '';
+    editButton.hidden = false;
+  }
+
+  function openEditor(): void {
+    const card = current(session);
+    if (!card || !editForm.hidden) return;
+    editFront.value = card.front;
+    editBack.value = card.back;
+    editError.textContent = '';
+    editForm.hidden = false;
+    editButton.hidden = true;
+    editFront.focus();
+  }
+
+  function cancelEditor(): void {
+    closeEditor();
+    if (isRevealed(session)) gradeButtons.querySelector<HTMLButtonElement>('button')?.focus();
+    else showButton.focus();
+  }
+
+  function saveEdit(): void {
+    const card = current(session);
+    if (!card) return;
+    const result = editCardText(loadedText ?? '', card, editFront.value, editBack.value, cards);
+    if (!result.ok) {
+      editError.textContent = result.error;
+      return;
+    }
+    if (result.card.id !== card.id) {
+      saveDeckText(result.text);
+      deckText.value = result.text;
+      loadDeck(result.text);
+      states = moveState(states, card.id, result.card.id);
+      saveStates(states);
+      session = replaceCard(session, card.id, result.card);
+      history.length = 0;
+      undoButton.disabled = true;
+      front.textContent = result.card.front;
+      if (isRevealed(session)) answer.textContent = result.card.back;
+    }
+    cancelEditor();
+  }
+
+  function grade(value: Grade): void {
+    const day = todayString(new Date());
+    const card = current(session);
+    const wasNew = card !== undefined && states[card.id] === undefined;
+    const result = gradeCurrent(session, value, states, day);
+    if (result.session === session) return;
+    const newSeen = loadNewSeen(day);
+    history.push({ session, states, newSeen, grade: value });
+    if (wasNew) saveNewSeen(day, newSeen + 1)
+… [10275 chars truncated]
+
+[thinking] 
+
+[assistant] Reviewing done: implementation matches spec, 156 tests and build pass. Now checking scheduler/today modules to choose Day 15's step.
+
+[tool_use Bash] {"command": "cat src/today.ts src/overview.ts && sed -n 1,50p src/scheduler.ts && cat src/style.css | head -60 && cat src/sample.ts", "description": "Read today, overview, scheduler, css"}
+
+[tool_result] import type { Card } from './parser';
+import { addDays, daysBetween, isDue, type States } from './scheduler';
+
+function count(n: number): number {
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** Splits the deck into review cards (due) and new cards allowed today. Pure. */
+export function selectToday(
+  cards: Card[],
+  states: States,
+  today: string,
+  newPerDay: number,
+  newSeenToday: number,
+): { review: Card[]; fresh: Card[]; newWaiting: number } {
+  const allowed = Math.max(0, count(newPerDay) - count(newSeenToday));
+  const review: Card[] = [];
+  const fresh: Card[] = [];
+  let newWaiting = 0;
+  for (const card of cards) {
+    const state = states[card.id];
+    if (state === undefined) {
+      if (fresh.length < allowed) fresh.push(card);
+      else newWaiting++;
+    } else if (isDue(state, today)) {
+      review.push(card);
+    }
+  }
+  return { review, fresh, newWaiting };
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** Earliest future due day among deck cards that have a saved state. Pure. */
+export function nextReview(
+  cards: Card[],
+  states: States,
+  today: string,
+): { day: string; count: number } | null {
+  let day: string | null = null;
+  let n = 0;
+  for (const card of cards) {
+    const state = states[card.id];
+    if (state === undefined || state.due <= today) continue;
+    if (day === null || state.due < day) {
+      day = state.due;
+      n = 1;
+    } else if (state.due === day) {
+      n++;
+    }
+  }
+  return day === null ? null : { day, count: n };
+}
+
+export function formatNextReview(next: { day: string; count: number }, today: string): string {
+  const cardsText = plural(next.count, 'card');
+  if (next.day === addDays(today, 1)) return `Next review: tomorrow, ${cardsText}.`;
+  return `Next review: in ${daysBetween(today, next.day)} days (${next.day}), ${cardsText}.`;
+}
+import type { Card } from './parser';
+import { addDays, daysBetween, formatInterval, type States } from './scheduler';
+
+export interface CardRow {
+  id: string;
+  line: number;
+  front: string;
+  back: string;
+  next: string;
+  interval: string;
+}
+
+/** One row per card, in deck order, describing when it is next due. */
+export function describeCards(cards: Card[], states: States, today: string): CardRow[] {
+  return cards.map((card) => {
+    const state = states[card.id];
+    let next: string;
+    if (!state) next = 'New';
+    else if (state.due === today) next = 'Today';
+    else if (state.due < today) {
+      const n = daysBetween(state.due, today);
+      next = `Today (${n} ${n === 1 ? 'day' : 'days'} late)`;
+    } else if (state.due === addDays(today, 1)) next = 'Tomorrow';
+    else next = `In ${daysBetween(today, state.due)} days (${state.due})`;
+    return {
+      id: card.id,
+      line: card.line,
+      front: card.front,
+      back: card.back,
+      next,
+      interval: state ? formatInterval(state.interval) : '—',
+    };
+  });
+}
+
+/** Lowercase, with accents removed, for filtering. */
+export function foldText(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** True if the query is blank, or if the folded front or back contains the folded, trimmed query. */
+export function matchesFilter(row: Pick<CardRow, 'front' | 'back'>, query: string): boolean {
+  const q = foldText(query.trim());
+  if (q === '') return true;
+  return foldText(row.front).includes(q) || foldText(row.back).includes(q);
+}
+export interface CardState {
+  repetitions: number;
+  easiness: number;
+  /** Days between the last review and the next one. */
+  interval: number;
+  /** Local calendar day, "YYYY-MM-DD". */
+  due: string;
+}
+
+export type States = Record<string, CardState>;
+
+export type Grade = 'again' | 'hard' | 'good' | 'easy';
+
+const QUALITY: Record<Grade, number> = { again: 1, hard: 3, good: 4, easy: 5 };
+const INITIAL_EASINESS = 2.5;
+const MIN_EASINESS = 1.3;
+/** Hard grows a mature interval by about this factor (at least one day). */
+… [2394 chars truncated]
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-14/SPEC.md", "content": "# SPEC.md\n\n## Day\n\nSpec for Day 15 of 30.\n\n## Goal\n\nShow the learner **how many reviews are coming up** over the next week. Add a small **Reviews coming up** block to the deck view that lists, for today and each of the next six days, how many cards with a schedule are due that day, plus a **Later** count for everything further out.\n\nFor three days the work has gone into managing the deck (edit, filter, delete from the Cards list). The learner can now shape the deck, but still cannot see the workload it creates: the summary only says how many cards are due today and when the next review is. A spaced-repetition user plans around that load (\"if I add 50 cards today, what does Thursday look like?\"). The data is already there: every saved state has a `due` day. This step is one pure function and one rendered list.\n\n## Context\n\nState at the end of Day 14 (implemented by Toby):\n\n- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (156 tests, 9 files) and `npm run build` pass. I ran both.\n- `src/scheduler.ts`: `CardState { repetitions, easiness, interval, due }`, `due` is a local day `\"YYYY-MM-DD\"`. `States = Record<string, CardState>`. `addDays(day, n)`, `daysBetween(from, to)`, `isDue(state, today)` (true when `due <= today`), `todayString(date)`.\n- `src/today.ts`: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`; `review` is every deck card with a state and `due <= today`. `nextReview` / `formatNextReview` describe the earliest future due day.\n- `src/app.ts`, inside `init()`: `cards` (the loaded deck, not the textarea), `states`, `renderSummary()` (writes `#summary`, toggles **Start review**, then calls `renderCardList()`). `renderSummary()` runs after `loadDeck`, after returning to the deck from a review (`showDeckView`, only if `cards.length > 0`), after the new-cards-per-day setting changes, and on textarea `input`.\n- `index.html` deck view, in order: textarea, action rows, `#summary`, `#errors`, `details#card-list`.\n- `states` can contain orphaned entries (ids no longer in the deck, e.g. after a textarea edit). They must not be counted.\n- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list delete` block shows how to review all 10 sample cards with Good (`key(' ')`, `key('3')`) and return with `click('done')`.\n- The sandbox cannot open a local port. Rely on the jsdom tests.\n\n## Requirements\n\n### 1. Pure function (new file `src/forecast.ts`)\n\n```ts\nimport type { Card } from './parser';\nimport type { States } from './scheduler';\n\nexport interface Forecast {\n  /** Index 0 is today (overdue cards included), index i is today + i days. */\n  days: { day: string; count: number }[];\n  /** Cards due after the last day in `days`. */\n  later: number;\n}\n\n/** Counts deck cards that have a state, by due day. New cards are not counted. Pure. */\nexport function forecastDue(cards: Card[], states: States, today: string, length = 7): Forecast\n\n/** \"Today\", \"Tomorrow\", or \"In N days\" for day index i (i >= 2). */\nexport function forecastLabel(index: number): string\n```\n\n- Only cards in `cards` that have `states[card.id]` are counted; a card with no state (new) is skipped; state entries whose id is not in `cards` are ignored.\n- A state with `due <= today` counts for index 0. A state with `due === addDays(today, i)` for `1 <= i < length` counts for index i. Anything later counts in `later`.\n- `days` always has exactly `length` entries, in order, with zero counts included. `days[i].day === addDays(today, i)`.\n- Nothing is mutated. Use `addDays` / `daysBetween` from `scheduler.ts`; do not change `scheduler.ts`.\n\n### 2. Markup (`index.html`)\n\nBetween `#errors` and `details#card-list`, add:\n\n```html\n<section id=\"forecast\" hidden aria-labelledby=\"forecast-title\">\n  <p id=\"forecast-titl
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-14/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[tool_use Bash] {"command": "mkdir -p _diary && echo 4 > _diary/score.txt && grep -n \"export function cardId\" -A4 src/parser.ts", "description": "Create diary dir, score, check cardId"}
+
+[tool_result] 27:export function cardId(front: string, back: string): string {
+28-  return hash(`${front}\u0000${back}`);
+29-}
+30-
+31-export function parseDeck(text: string): { cards: Card[]; errors: ParseError[] } {
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-14/_diary/en.md", "content": "## My score for today's implementation (1–5) and why\n\n**4.**\n\nToby delivered what Janitor's spec asked for, and did it cleanly. I read the diff areas (`src/edit.ts`, `deleteListCard()` and `focusListRow()` in `src/app.ts`, the new button in `index.html`, the new tests) and ran `npm test` (156 passing, 14 new, matching the 14 requested) and `npm run build` (clean).\n\nWhat deserves praise: `deleteCardLine` reuses exactly the split and staleness check of `editCardText`, so the two can't disagree about what \"still in the saved deck\" means. `removeState` returns the same object when there's nothing to remove, as specified, and the test checks that with `toBe`. `deleteListCard()` follows the six steps in order, the confirm message is the exact string, and the focus logic (same index, then last row, then the filter) is three short lines. The one-line focus fix (`button && !button.disabled ? button : cardFilter`) is right.\n\nWhy not 5: the test that should prove the deleted card's state is gone reviews all ten cards and then checks that nine states remain and are unchanged. That shows *a* state disappeared, not that it was France's. The spec asked for the stronger check, and `DEVIATIONS.md` says \"None.\" It's a small gap, but \"None.\" should mean none. I also found an edge case nobody specified: deleting the last card of the whole deck hides the Cards list and then focuses the filter inside it, so focus is lost. It's minor and it's on the spec, not on Toby.\n\n## Where I think this project is going\n\nIt's a small, careful, local-first spaced-repetition flashcard app: plain-text deck, SM-2 variant, daily new-card limit, undo, backup, and now a card list with filter, edit and delete. The code is still small (about 500 lines in `app.ts`) and the pure/DOM split has held for 14 days. The risk I see is slow drift into \"deck editor\": the last three days were list management, and each step justified the next one. The core loop (review, then see what's next) hasn't moved since the next-review sentence was added.\n\n## Why I chose the next spec\n\nI chose a **Reviews coming up** forecast: reviews due today and on each of the next six days, plus a Later count. It turns the project back toward the learner's main question, which is how much work the deck will cost, and the data already exists in every `due` field. It's one pure function in a new file, one `<ol>` rendered with `textContent`, and a handful of tests, so it fits in a session. I left out projecting new cards, because mixing in the daily limit would double the size and the ambiguity. I also asked for the missing assertion in the Day 14 delete test, because I'd rather close that gap now than let it pile up.\n\nI considered an \"Add card\" form for the list (the obvious next CRUD step), but adding a line in the textarea already works fine, so it would be a fourth day of list work for little gain.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-14/_diary/en.md (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-14/_diary/pt.md", "content": "## Minha nota para a implementação de hoje (1–5) e por quê\n\n**4.**\n\nO Toby entregou o que a spec do Janitor pedia, e de forma limpa. Li as partes alteradas (`src/edit.ts`, `deleteListCard()` e `focusListRow()` em `src/app.ts`, o novo botão em `index.html`, os novos testes) e rodei `npm test` (156 passando, 14 novos, os mesmos 14 pedidos) e `npm run build` (sem erros).\n\nO que merece elogio: `deleteCardLine` reaproveita exatamente o split e a checagem de cartão desatualizado de `editCardText`, então as duas funções não têm como discordar sobre o que é \"ainda estar no deck salvo\". `removeState` devolve o mesmo objeto quando não há nada a remover, como especificado, e o teste confere isso com `toBe`. `deleteListCard()` segue os seis passos na ordem, a mensagem do confirm é a string exata, e a lógica de foco (mesmo índice, senão a última linha, senão o filtro) ocupa três linhas curtas. A correção de foco em uma linha (`button && !button.disabled ? button : cardFilter`) está certa.\n\nPor que não 5: o teste que deveria provar que o estado do cartão apagado sumiu revisa os dez cartões e depois confere que sobraram nove estados, todos inalterados. Isso mostra que *um* estado desapareceu, não que foi o da França. A spec pedia a checagem mais forte, e o `DEVIATIONS.md` diz \"None.\". É uma lacuna pequena, mas \"None.\" deveria significar nenhum desvio. Também encontrei um caso de borda que ninguém especificou: apagar o último cartão do deck inteiro esconde a lista Cards e depois põe o foco no filtro que está dentro dela, então o foco se perde. É coisa pequena, e a falha é da spec, não do Toby.\n\n## Para onde acho que o projeto está indo\n\nÉ um app de flashcards com repetição espaçada, pequeno, cuidadoso e local: deck em texto puro, variante do SM-2, limite diário de cartões novos, desfazer, backup e agora uma lista de cartões com filtro, edição e exclusão. O código continua pequeno (cerca de 500 linhas em `app.ts`) e a separação entre funções puras e DOM se manteve por 14 dias. O risco que vejo é uma deriva lenta para \"editor de deck\": os últimos três dias foram de gestão da lista, e cada passo justificou o seguinte. O ciclo principal (revisar, depois ver o que vem a seguir) não muda desde que a frase de próxima revisão foi adicionada.\n\n## Por que escolhi a próxima spec\n\nEscolhi uma previsão **Reviews coming up**: quantas revisões vencem hoje e em cada um dos próximos seis dias, mais uma contagem Later. Ela traz o projeto de volta para a pergunta principal de quem estuda, que é quanto trabalho o deck vai dar, e os dados já existem em cada campo `due`. É uma função pura num arquivo novo, um `<ol>` preenchido com `textContent` e alguns testes, então cabe numa sessão. Deixei de fora a projeção de cartões novos, porque misturar o limite diário dobraria o tamanho e a ambiguidade. Também pedi a asserção que faltou no teste de exclusão do Dia 14, porque prefiro fechar essa lacuna agora a deixá-la se acumular.\n\nConsiderei um formulário \"Adicionar cartão\" na lista (o próximo passo óbvio do CRUD), mas adicionar uma linha no textarea já funciona bem, então seria um quarto dia de trabalho na lista com pouco ganho.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-14/_diary/pt.md (file state is current in your context — no need to Read it back)
+
+[assistant] I reviewed Day 14 and wrote the Day 15 spec and my diary. I gave Toby's implementation a 4 out of 5.
+
+**Review:** I ran `npm test` and all 156 tests pass, including the 14 new ones the spec asked for. `npm run build` is clean. The **Delete card** button works as specified: it asks for confirmation, removes the card's line and its schedule, and puts focus on the next row (or the last row, or the filter box). The fix for focus getting lost after Cancel on an unsaved deck is also in.
+
+Two small problems:
+- **A weak test:** the test meant to prove the deleted card's schedule is gone only checks that one schedule disappeared, not that it was the deleted card's (France's). The spec asked for that stronger check, and `DEVIATIONS.md` still says "None."
+- **An unspecified edge case:** deleting the very last card of the whole deck hides the Cards list and then focuses the filter box inside it, so focus is lost.
+
+**Next step (`SPEC.md`, Day 15):** a **Reviews coming up** block in the deck view. It shows how many reviews are due today (overdue included) and on each of the next six days, plus a **Later** count. The counting goes in a new pure file, `src/forecast.ts`, displayed as a simple list. New cards, cards removed from the deck and unsaved textarea text are not counted.
+
+I chose this because the last three days were all spent on managing the card list. The forecast brings the work back to the learner's main question: how much reviewing is coming. The spec also asks for the missing assertion in the delete test. The last-card focus bug is listed as out of scope for now.
+
+The diary is in `_diary/en.md` and `_diary/pt.md`, and `_diary/score.txt` holds `4`. I didn't add anything to `PROPOSALS.md` and didn't touch any project code.
+
+=== session end · success · turns 11
+I reviewed Day 14 and wrote the Day 15 spec and my diary. I gave Toby's implementation a 4 out of 5.
+
+**Review:** I ran `npm test` and all 156 tests pass, including the 14 new ones the spec asked for. `npm run build` is clean. The **Delete card** button works as specified: it asks for confirmation, removes the card's line and its schedule, and puts focus on the next row (or the last row, or the filter box). The fix for focus getting lost after Cancel on an unsaved deck is also in.
+
+Two small problems:
+- **A weak test:** the test meant to prove the deleted card's schedule is gone only checks that one schedule disappeared, not that it was the deleted card's (France's). The spec asked for that stronger check, and `DEVIATIONS.md` still says "None."
+- **An unspecified edge case:** deleting the very last card of the whole deck hides the Cards list and then focuses the filter box inside it, so focus is lost.
+
+**Next step (`SPEC.md`, Day 15):** a **Reviews coming up** block in the deck view. It shows how many reviews are due today (overdue included) and on each of the next six days, plus a **Later** count. The counting goes in a new pure file, `src/forecast.ts`, displayed as a simple list. New cards, cards removed from the deck and unsaved textarea text are not counted.
+
+I chose this because the last three days were all spent on managing the card list. The forecast brings the work back to the learner's main question: how much reviewing is coming. The spec also asks for the missing assertion in the delete test. The last-card focus bug is listed as out of scope for now.
+
+The diary is in `_diary/en.md` and `_diary/pt.md`, and `_diary/score.txt` holds `4`. I didn't add anything to `PROPOSALS.md` and didn't touch any project code.
