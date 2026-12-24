@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editCardText, moveState } from '../src/edit';
+import { deleteCardLine, editCardText, moveState, removeState } from '../src/edit';
 import { parseDeck } from '../src/parser';
 import type { States } from '../src/scheduler';
 
@@ -60,5 +60,46 @@ describe('moveState', () => {
   it('returns an equal map when fromId is missing', () => {
     const input: States = { a: s(1) };
     expect(moveState(input, 'q', 'z')).toEqual(input);
+  });
+});
+const STALE = 'This card is no longer in the saved deck.';
+const del = (text: string, i: number) => deleteCardLine(text, parseDeck(text).cards[i]);
+
+describe('deleteCardLine and removeState', () => {
+  it('removes the last card line', () => {
+    expect(del('# Capitals\nFrance :: Paris\nJapan :: Tokyo', 1)).toEqual({
+      ok: true,
+      text: '# Capitals\nFrance :: Paris',
+    });
+  });
+
+  it('keeps comments and leaves no blank line', () => {
+    expect(del('# Capitals\nFrance :: Paris\nJapan :: Tokyo', 0)).toEqual({
+      ok: true,
+      text: '# Capitals\nJapan :: Tokyo',
+    });
+  });
+
+  it('handles CRLF input', () => {
+    expect(del('A :: 1\r\nB :: 2\r\nC :: 3', 1)).toEqual({ ok: true, text: 'A :: 1\nC :: 3' });
+  });
+
+  it('rejects a stale card', () => {
+    const b = parseDeck('A :: 1\nB :: 2').cards[1];
+    expect(deleteCardLine('A :: 1\nZ :: 9', b)).toEqual({ ok: false, error: STALE });
+    expect(deleteCardLine('A :: 1', b)).toEqual({ ok: false, error: STALE });
+  });
+
+  it('deletes the only card', () => {
+    expect(del('Solo :: 1', 0)).toEqual({ ok: true, text: '' });
+  });
+
+  it('removeState copies without the id', () => {
+    const st = { a: { due: 'x' }, b: { due: 'y' } } as unknown as States;
+    const snapshot = JSON.stringify(st);
+    const out = removeState(st, 'a');
+    expect(Object.keys(out)).toEqual(['b']);
+    expect(JSON.stringify(st)).toBe(snapshot);
+    expect(removeState(st, 'zzz')).toBe(st);
   });
 });

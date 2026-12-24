@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, formatInterval, review, todayString } from '../src/scheduler';
 import html from '../index.html?raw';
 
@@ -818,5 +818,126 @@ describe('card list filter', () => {
     click('load');
     expect(form().hidden).toBe(true);
     expect((document.activeElement as HTMLElement).classList.contains('row-edit')).toBe(false);
+  });
+});
+
+describe('card list delete', () => {
+  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+  const cells = (tr: Element) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent);
+  const btn = (i: number) => rows()[i].querySelector('button.row-edit') as HTMLButtonElement;
+  const open = (i = 0) => btn(i).click();
+  const area = () => $('deck-text') as HTMLTextAreaElement;
+  const dirty = () => {
+    area().value += '\nextra :: card';
+    area().dispatchEvent(new Event('input'));
+  };
+  const confirmStub = vi.fn();
+  const answer = (v: boolean) => {
+    confirmStub.mockReset();
+    confirmStub.mockReturnValue(v);
+    vi.stubGlobal('confirm', confirmStub);
+  };
+  const title = () => document.querySelector('#card-list summary')!.textContent;
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('deletes the card after confirming', async () => {
+    answer(true);
+    await boot();
+    click('load');
+    open();
+    click('list-edit-delete');
+    expect(($('list-edit-form') as HTMLFormElement).hidden).toBe(true);
+    expect(title()).toBe('Cards (9)');
+    expect(rows().map((r) => cells(r)[1])).not.toContain('France');
+    expect(area().value).not.toContain('France :: Paris');
+    expect(localStorage.getItem('fc.deckText')).not.toContain('France :: Paris');
+  });
+
+  it('removes only that cards state', async () => {
+    answer(true);
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    click('done');
+    const before = JSON.parse(localStorage.getItem('fc.states')!);
+    expect(Object.keys(before)).toHaveLength(10);
+    open();
+    click('list-edit-delete');
+    const after = JSON.parse(localStorage.getItem('fc.states')!);
+    expect(Object.keys(after)).toHaveLength(9);
+    for (const id of Object.keys(after)) expect(after[id]).toEqual(before[id]);
+  });
+
+  it('changes nothing when declined', async () => {
+    answer(false);
+    await boot();
+    click('load');
+    open();
+    click('list-edit-delete');
+    expect(($('list-edit-form') as HTMLFormElement).hidden).toBe(false);
+    expect(($('list-edit-front') as HTMLInputElement).value).toBe('France');
+    expect(($('list-edit-back') as HTMLInputElement).value).toBe('Paris');
+    expect(area().value).toContain('France :: Paris');
+    expect(rows()).toHaveLength(10);
+  });
+
+  it('refuses when the deck is dirty', async () => {
+    answer(true);
+    await boot();
+    click('load');
+    open();
+    dirty();
+    click('list-edit-delete');
+    expect($('list-edit-error').textContent).toBe('The deck has unsaved changes: press Load first.');
+    expect(confirmStub).not.toHaveBeenCalled();
+    expect(area().value).toContain('France :: Paris');
+  });
+
+  it('asks with the card text', async () => {
+    answer(false);
+    await boot();
+    click('load');
+    open();
+    click('list-edit-delete');
+    expect(confirmStub).toHaveBeenCalledWith('Delete "France :: Paris"? Its schedule is removed too.');
+  });
+
+  it('focuses the row that takes its place', async () => {
+    answer(true);
+    await boot();
+    click('load');
+    const fourth = cells(rows()[3])[1];
+    open(2);
+    click('list-edit-delete');
+    expect(cells(rows()[2])[1]).toBe(fourth);
+    expect(document.activeElement).toBe(btn(2));
+  });
+
+  it('focuses the filter when no row is left', async () => {
+    answer(true);
+    await boot();
+    click('load');
+    (document.getElementById('card-filter') as HTMLInputElement).value = 'brasilia';
+    $('card-filter').dispatchEvent(new Event('input'));
+    open();
+    click('list-edit-delete');
+    expect(title()).toBe('Cards (0 of 9)');
+    expect($('card-filter-empty').hidden).toBe(false);
+    expect(document.activeElement).toBe($('card-filter'));
+  });
+
+  it('focuses the filter when cancelling with unsaved changes', async () => {
+    await boot();
+    click('load');
+    open();
+    dirty();
+    click('list-edit-cancel');
+    expect(document.activeElement).toBe($('card-filter'));
   });
 });
