@@ -153,3 +153,17 @@ kbd {
 #card-filter-empty {
   opacity: 0.65;
 }
+
+#forecast-title {
+  margin: 0.5em 0 0.25em;
+  font-size: inherit;
+}
+
+#forecast-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em 1em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

@@ -12,6 +12,7 @@ import {
   saveStates,
 } from './storage';
 import { describeCards, matchesFilter } from './overview';
+import { forecastDue, forecastLabel } from './forecast';
 import { formatNextReview, nextReview, selectToday } from './today';
 import { createBackup, parseBackup } from './backup';
 import {
@@ -113,7 +114,25 @@ export function init(): () => void {
       `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
       `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
     startButton.disabled = due === 0 || dirty;
+    renderForecast();
     renderCardList();
+  }
+
+  function renderForecast(): void {
+    const section = document.getElementById('forecast') as HTMLElement;
+    const list = document.getElementById('forecast-days') as HTMLElement;
+    const f = forecastDue(cards, states, todayString(new Date()));
+    const total = f.later + f.days.reduce((n, d) => n + d.count, 0);
+    section.hidden = cards.length === 0 || total === 0;
+    const items = f.days.map((d, i) => `${forecastLabel(i)}: ${d.count}`);
+    items.push(`Later: ${f.later}`);
+    list.replaceChildren(
+      ...items.map((t) => {
+        const li = document.createElement('li');
+        li.textContent = t;
+        return li;
+      }),
+    );
   }
 
   function renderCardList(): void {
