@@ -1,0 +1,440 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/SPEC.md"}
+
+[tool_result] 1	# SPEC.md
+2	
+3	## Day
+4	
+5	Spec for Day 15 of 30.
+6	
+7	## Goal
+8	
+9	Show the learner **how many reviews are coming up** over the next week. Add a small **Reviews coming up** block to the deck view that lists, for today and each of the next six days, how many cards with a schedule are due that day, plus a **Later** count for everything further out.
+10	
+11	For three days the work has gone into managing the deck (edit, filter, delete from the Cards list). The learner can now shape the deck, but still cannot see the workload it creates: the summary only says how many cards are due today and when the next review is. A spaced-repetition user plans around that load ("if I add 50 cards today, what does Thursday look like?"). The data is already there: every saved state has a `due` day. This step is one pure function and one rendered list.
+12	
+13	## Context
+14	
+15	State at the end of Day 14 (implemented by Toby):
+16	
+17	- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (156 tests, 9 files) and `npm run build` pass. I ran both.
+18	- `src/scheduler.ts`: `CardState { repetitions, easiness, interval, due }`, `due` is a local day `"YYYY-MM-DD"`. `States = Record<string, CardState>`. `addDays(day, n)`, `daysBetween(from, to)`, `isDue(state, today)` (true when `due <= today`), `todayString(date)`.
+19	- `src/today.ts`: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`; `review` is every deck card with a state and `due <= today`. `nextReview` / `formatNextReview` describe the earliest future due day.
+20	- `src/app.ts`, inside `init()`: `cards` (the loaded deck, not the textarea), `states`, `renderSummary()` (writes `#summary`, toggles **Start review**, then calls `renderCardList()`). `renderSummary()` runs after `loadDeck`, after returning to the deck from a review (`showDeckView`, only if `cards.length > 0`), after the new-cards-per-day setting changes, and on textarea `input`.
+21	- `index.html` deck view, in order: textarea, action rows, `#summary`, `#errors`, `details#card-list`.
+22	- `states` can contain orphaned entries (ids no longer in the deck, e.g. after a textarea edit). They must not be counted.
+23	- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list delete` block shows how to review all 10 sample cards with Good (`key(' ')`, `key('3')`) and return with `click('done')`.
+24	- The sandbox cannot open a local port. Rely on the jsdom tests.
+25	
+26	## Requirements
+27	
+28	### 1. Pure function (new file `src/forecast.ts`)
+29	
+30	```ts
+31	import type { Card } from './parser';
+32	import type { States } from './scheduler';
+33	
+34	export interface Forecast {
+35	  /** Index 0 is today (overdue cards included), index i is today + i days. */
+36	  days: { day: string; count: number }[];
+37	  /** Cards due after the last day in `days`. */
+38	  later: number;
+39	}
+40	
+41	/** Counts deck cards that have a state, by due day. New cards are not counted. Pure. */
+42	export function forecastDue(cards: Card[], states: States, today: string, length = 7): Forecast
+43	
+44	/** "Today", "Tomorrow", or "In N days" for day index i (i >= 2). */
+45	export function forecastLabel(index: number): string
+46	```
+47	
+48	- Only cards in `cards` that have `states[card.id]` are counted; a card with no state (new) is skipped; state entries whose id is not in `cards` are ignored.
+49	- A state with `due <= today` counts for index 0. A state with `due === addDays(today, i)` for `1 <= i < length` counts for index i. Anything later counts in `later`.
+50	- `days` always has exactly `length` entries, in order, with zero counts included. `days[i].day === addDays(today, i)`.
+51	- Nothing is mutated. Use `addDays` / `daysBetween` from `scheduler.ts`; do not change `scheduler.ts`.
+52	
+53	### 2. Markup (`index.html`)
+54	
+55	Between `#errors` and `details#card-list`, add:
+56	
+57	```html
+58	<section id="forecast" hidden aria-labelledby="forecast-title">
+59	  <p id="forecast-title">R
+… [6324 chars truncated]
+
+[tool_use Bash] {"command": "ls && cat README.md | head -50 && git ls-files 2>/dev/null | head"}
+
+[tool_result] DEVIATIONS.md
+index.html
+package-lock.json
+package.json
+PROPOSALS.md
+README.md
+SPEC.md
+src
+tests
+tsconfig.json
+vite.config.ts
+# Telefone sem fio
+
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). A variant of the SM-2 spaced-repetition algorithm decides when each card comes back: Hard gives a shorter interval than Good, and Easy a longer one. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+
+## Run
+
+Requires [Node.js](https://nodejs.org) (developed on Node 24).
+
+```sh
+npm install   # once
+npm start     # then open the address it prints
+```
+
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer, `1`–`4` grade it, `E` edits the current card and `U` undoes. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+
+The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes. The editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. A **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents.
+
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups.
+
+## Test and build
+
+```sh
+npm test        # unit and jsdom UI tests
+npm run build   # type-check, then static build in dist/
+```
+
+`dist/` can be served by any static file host, from any sub-path.
+
+## Card format
+
+One card per line, written as `front :: back`:
+
+```
+# Capitals
+France :: Paris
+Japan :: Tokyo
+Brazil :: Brasília
+```
+
+- Empty lines and lines starting with `#` are ignored.
+- The line is split at the first `::`, so the back may contain `::` too.
+- Lines without `::`, with an empty side, or repeating an earlier card are reported with their line number and skipped.
+- A card is identified by its text. You can reorder lines or add new ones without losing any schedule. Editing a line in the textarea makes it a new card, but **Edit** in the **Cards** list, or **Edit** (or `E`) during a review, fixes the current card in place: the deck line is rewritten and its schedule is kept. An edit clears Undo.
+
+## Backup
+
+Your progress lives only in this browser's `localStorage`. Clearing site data or switching browser or machine loses it, so use the buttons under the deck:
+
+- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.
+- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.
+
+[tool_use Bash] {"command": "grep -n \"renderSummary\\|import \\|renderCardList()\" src/app.ts | head -40; grep -n \"errors\\|card-list\" index.html; grep -n \"removes only that card\" -B3 -A30 tests/ui.test.ts; grep -n \"fc\\.\\|localStorage.setItem\" tests/ui.test.ts | head; sed -n 1,40p tests/ui.test.ts"}
+
+[tool_result] 1:import { deleteCardLine, editCardText, moveState, removeState } from './edit';
+2:import { parseDeck, type Card, type ParseError } from './parser';
+3:import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+4:import {
+14:import { describeCards, matchesFilter } from './overview';
+15:import { formatNextReview, nextReview, selectToday } from './today';
+16:import { createBackup, parseBackup } from './backup';
+17:import {
+28:import { SAMPLE_DECK } from './sample';
+29:import './style.css';
+105:  function renderSummary(): void {
+116:    renderCardList();
+119:  function renderCardList(): void {
+255:    renderSummary();
+262:    if (cards.length > 0) renderSummary();
+269:      renderSummary();
+434:    if (cards.length > 0) renderSummary();
+462:    if (loadedText !== null) renderSummary();
+29:        <ul id="errors"></ul>
+30:        <details id="card-list" hidden>
+855-    expect(localStorage.getItem('fc.deckText')).not.toContain('France :: Paris');
+856-  });
+857-
+858:  it('removes only that cards state', async () => {
+859-    answer(true);
+860-    await boot();
+861-    click('load');
+862-    click('start');
+863-    for (let i = 0; i < 10; i++) {
+864-      key(' ');
+865-      key('3');
+866-    }
+867-    click('done');
+868-    const before = JSON.parse(localStorage.getItem('fc.states')!);
+869-    expect(Object.keys(before)).toHaveLength(10);
+870-    open();
+871-    click('list-edit-delete');
+872-    const after = JSON.parse(localStorage.getItem('fc.states')!);
+873-    expect(Object.keys(after)).toHaveLength(9);
+874-    for (const id of Object.keys(after)) expect(after[id]).toEqual(before[id]);
+875-  });
+876-
+877-  it('changes nothing when declined', async () => {
+878-    answer(false);
+879-    await boot();
+880-    click('load');
+881-    open();
+882-    click('list-edit-delete');
+883-    expect(($('list-edit-form') as HTMLFormElement).hidden).toBe(false);
+884-    expect(($('list-edit-front') as HTMLInputElement).value).toBe('France');
+885-    expect(($('list-edit-back') as HTMLInputElement).value).toBe('Paris');
+886-    expect(area().value).toContain('France :: Paris');
+887-    expect(rows()).toHaveLength(10);
+888-  });
+130:    expect(JSON.parse(localStorage.getItem('fc.settings')!)).toEqual({ newPerDay: 9999 });
+145:    expect(JSON.parse(localStorage.getItem('fc.daily')!).newSeen).toBe(2);
+159:    expect(localStorage.getItem('fc.deckText')).toBe(($('deck-text') as HTMLTextAreaElement).value);
+175:    expect(localStorage.getItem('fc.deckText')).toBe('q :: a');
+176:    expect(Object.keys(JSON.parse(localStorage.getItem('fc.states')!))).toEqual(['zzz']);
+197:      const states = localStorage.getItem('fc.states');
+198:      const daily = localStorage.getItem('fc.daily');
+207:      expect(localStorage.getItem('fc.states')).toBe(states);
+208:      expect(localStorage.getItem('fc.daily')).toBe(daily);
+299:    localStorage.setItem('fc.deckText', 'A :: B');
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays, formatInterval, review, todayString } from '../src/scheduler';
+import html from '../index.html?raw';
+
+const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+let dispose: (() => void) | undefined;
+
+async function boot(): Promise<void> {
+  dispose?.();
+  document.body.innerHTML = body;
+  vi.resetModules();
+  const app = await import('../src/app');
+  dispose = app.init();
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const click = (id: string) => $(id).click();
+const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('ui', () => {
+  it('loads the sample deck', async () => {
+    await boot();
+    click('load');
+    expect($('summary').textContent).toBe('10 cards, 10 due today (0 review, 10 new).');
+    expect(($('start') as HTMLButtonElement).disabled).toBe(false);
+  
+… [186 chars truncated]
+
+[tool_use Bash] {"command": "sed -n 100,120p src/app.ts; sed -n 290,320p tests/ui.test.ts; grep -n \"data-id\\|const rows\\|const open\" tests/ui.test.ts | head; tail -5 tests/ui.test.ts; grep -n \"errors\\|summary\" src/style.css"}
+
+[tool_result]   function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+    renderCardList();
+  }
+
+  function renderCardList(): void {
+    cardList.hidden = cards.length === 0;
+    click('load');
+    click('start');
+    key(' ');
+    expect(intervals()).toEqual(['1d', '1d', '1d', '4d']);
+  });
+
+  it('previews intervals for a reviewed card', async () => {
+    const today = todayString(new Date());
+    const state = { repetitions: 2, easiness: 2.5, interval: 6, due: today };
+    localStorage.setItem('fc.deckText', 'A :: B');
+    const { parseDeck } = await import('../src/parser');
+    const id = parseDeck('A :: B').cards[0].id;
+    localStorage.setItem('fc.states', JSON.stringify({ [id]: state }));
+    await boot();
+    click('load');
+    click('start');
+    key(' ');
+    const [again, hard, good, easy] = intervals();
+    expect(again).toBe('1d');
+    expect(good).toBe(formatInterval(review(state, 'good', today).interval));
+    expect(hard).toBe(formatInterval(review(state, 'hard', today).interval));
+    expect(easy).toBe(formatInterval(review(state, 'easy', today).interval));
+    expect(again).not.toBe(good);
+    expect([again, hard, good, easy]).toEqual(['1d', '7d', '15d', '20d']);
+    expect(new Set([hard, good, easy]).size).toBe(3);
+  });
+
+  it('summarizes a session with an Again', async () => {
+    await boot();
+    click('load');
+    click('start');
+498:  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+554:  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+558:  const open = (i = 0) => (rows()[i].querySelector('button.row-edit') as HTMLButtonElement).click();
+715:  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+719:  const open = (i = 0) => (rows()[i].querySelector('button.row-edit') as HTMLButtonElement).click();
+765:  it('gives every row a distinct data-id', async () => {
+825:  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+828:  const open = (i = 0) => btn(i).click();
+    dirty();
+    click('list-edit-cancel');
+    expect(document.activeElement).toBe($('card-filter'));
+  });
+});
+84:#errors {
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 765,772p tests/ui.test.ts; sed -n 80,90p src/style.css"}
+
+[tool_result]   it('gives every row a distinct data-id', async () => {
+    await boot();
+    click('load');
+    const ids = rows().map((r) => (r as HTMLElement).dataset.id);
+    ids.forEach((id) => expect(id).toBeTruthy());
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  text-align: center;
+  opacity: 0.65;
+}
+
+#errors {
+  overflow-wrap: anywhere;
+}
+
+#card-list table {
+  width: 100%;
+  border-collapse: collapse;
+
+[assistant] Now write everything.
+
+[tool_use Bash] {"command": "cat > src/forecast.ts <<'EOF'\nimport type { Card } from './parser';\nimport { addDays, type States } from './scheduler';\n\nexport interface Forecast {\n  /** Index 0 is today (overdue cards included), index i is today + i days. */\n  days: { day: string; count: number }[];\n  /** Cards due after the last day in `days`. */\n  later: number;\n}\n\n/** Counts deck cards that have a state, by due day. New cards are not counted. Pure. */\nexport function forecastDue(cards: Card[], states: States, today: string, length = 7): Forecast {\n  const days = Array.from({ length }, (_, i) => ({ day: addDays(today, i), count: 0 }));\n  const index = new Map(days.map((d, i) => [d.day, i]));\n  let later = 0;\n  for (const card of cards) {\n    const state = states[card.id];\n    if (!state) continue;\n    if (state.due <= today) days[0].count++;\n    else {\n      const i = index.get(state.due);\n      if (i === undefined) later++;\n      else days[i].count++;\n    }\n  }\n  return { days, later };\n}\n\n/** \"Today\", \"Tomorrow\", or \"In N days\" for day index i (i >= 2). */\nexport function forecastLabel(index: number): string {\n  if (index === 0) return 'Today';\n  if (index === 1) return 'Tomorrow';\n  return `In ${index} days`;\n}\nEOF\npython3 - <<'EOF'\nimport re\np='index.html'; s=open(p).read()\ns=s.replace('        <ul id=\"errors\"></ul>\\n','''        <ul id=\"errors\"></ul>\n        <section id=\"forecast\" hidden aria-labelledby=\"forecast-title\">\n          <p id=\"forecast-title\">Reviews coming up</p>\n          <ol id=\"forecast-days\"></ol>\n        </section>\n''',1)\nopen(p,'w').write(s)\np='src/app.ts'; s=open(p).read()\ns=s.replace(\"import { formatNextReview\",\"import { forecastDue, forecastLabel } from './forecast';\\nimport { formatNextReview\",1)\ns=s.replace(\"    renderCardList();\\n  }\\n\\n  function renderCardList\",\"    renderForecast();\\n    renderCardList();\\n  }\\n\\n  function renderForecast(): void {\\n    const section = document.getElementById('forecast') as HTMLElement;\\n    const list = document.getElementById('forecast-days') as HTMLElement;\\n    const f = forecastDue(cards, states, todayString(new Date()));\\n    const total = f.later + f.days.reduce((n, d) => n + d.count, 0);\\n    section.hidden = cards.length === 0 || total === 0;\\n    const items = f.days.map((d, i) => `${forecastLabel(i)}: ${d.count}`);\\n    items.push(`Later: ${f.later}`);\\n    list.replaceChildren(\\n      ...items.map((t) => {\\n        const li = document.createElement('li');\\n        li.textContent = t;\\n        return li;\\n      }),\\n    );\\n  }\\n\\n  function renderCardList\",1)\nopen(p,'w').write(s)\np='src/style.css'; s=open(p).read()\ns+='''\n#forecast-title {\n  margin: 0.5em 0 0.25em;\n  font-size: inherit;\n}\n\n#forecast-days {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 0.25em 1em;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n'''\nopen(p,'w').write(s)\np='README.md'; s=open(p).read()\ns=s.replace(\"(for example `Next review: tomorrow, 10 cards.`).\",\"(for example `Next review: tomorrow, 10 cards.`). Once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted.\",1)\nopen(p,'w').write(s)\np='tests/ui.test.ts'; s=open(p).read()\ns=s.replace(\"\"\"    open();\n    click('list-edit-delete');\n    const after = JSON.parse(localStorage.getItem('fc.states')!);\n    expect(Object.keys(after)).toHaveLength(9);\n\"\"\",\"\"\"    const franceId = (rows()[0] as HTMLElement).dataset.id!;\n    expect(before[franceId]).toBeDefined();\n    open();\n    click('list-edit-delete');\n    const after = JSON.parse(localStorage.getItem('fc.states')!);\n    expect(Object.keys(after)).toHaveLength(9);\n    expect(after[franceId]).toBeUndefined();\n\"\"\",1)\ns+='''\ndescribe('forecast', () => {\n  const lis = () => Array.from($('forecast-days').querySelectorAll('li')).map(
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Bash] {"command": "ls src/forecast.ts tests/forecast.test.ts 2>&1; grep -c forecast index.html src/app.ts"}
+
+[tool_result] ls: src/forecast.ts: No such file or directory
+ls: tests/forecast.test.ts: No such file or directory
+index.html:0
+src/app.ts:0
+
+[assistant] Nothing ran. I'll use the file tools.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/src/forecast.ts", "content": "import type { Card } from './parser';\nimport { addDays, type States } from './scheduler';\n\nexport interface Forecast {\n  /** Index 0 is today (overdue cards included), index i is today + i days. */\n  days: { day: string; count: number }[];\n  /** Cards due after the last day in `days`. */\n  later: number;\n}\n\n/** Counts deck cards that have a state, by due day. New cards are not counted. Pure. */\nexport function forecastDue(cards: Card[], states: States, today: string, length = 7): Forecast {\n  const days = Array.from({ length }, (_, i) => ({ day: addDays(today, i), count: 0 }));\n  const index = new Map(days.map((d, i) => [d.day, i]));\n  let later = 0;\n  for (const card of cards) {\n    const state = states[card.id];\n    if (!state) continue;\n    if (state.due <= today) days[0].count++;\n    else {\n      const i = index.get(state.due);\n      if (i === undefined) later++;\n      else days[i].count++;\n    }\n  }\n  return { days, later };\n}\n\n/** \"Today\", \"Tomorrow\", or \"In N days\" for day index i (i >= 2). */\nexport function forecastLabel(index: number): string {\n  if (index === 0) return 'Today';\n  if (index === 1) return 'Tomorrow';\n  return `In ${index} days`;\n}\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/src/forecast.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/tests/forecast.test.ts", "content": "import { describe, expect, it } from 'vitest';\nimport { forecastDue, forecastLabel } from '../src/forecast';\nimport { addDays, type CardState, type States } from '../src/scheduler';\nimport type { Card } from '../src/parser';\n\nconst today = '2026-03-10';\nconst card = (id: string): Card => ({ id, front: id, back: id, line: 1 }) as Card;\nconst st = (due: string): CardState => ({ repetitions: 1, easiness: 2.5, interval: 1, due });\n\ndescribe('forecastDue', () => {\n  it('is empty without states', () => {\n    const f = forecastDue([card('a')], {}, today);\n    expect(f.days.map((d) => d.count)).toEqual([0, 0, 0, 0, 0, 0, 0]);\n    expect(f.later).toBe(0);\n    expect(f.days.map((d) => d.day)).toEqual([0, 1, 2, 3, 4, 5, 6].map((i) => addDays(today, i)));\n  });\n\n  it('counts overdue and today together', () => {\n    const f = forecastDue([card('a'), card('b')], { a: st(addDays(today, -3)), b: st(today) }, today);\n    expect(f.days[0].count).toBe(2);\n  });\n\n  it('buckets tomorrow, day 6 and later', () => {\n    const states: States = { a: st(addDays(today, 1)), b: st(addDays(today, 6)), c: st(addDays(today, 7)) };\n    const f = forecastDue([card('a'), card('b'), card('c')], states, today);\n    expect(f.days[1].count).toBe(1);\n    expect(f.days[6].count).toBe(1);\n    expect(f.later).toBe(1);\n  });\n\n  it('skips new cards and orphaned states', () => {\n    const f = forecastDue([card('a')], { zzz: st(today) }, today);\n    expect(f.days.reduce((n, d) => n + d.count, 0) + f.later).toBe(0);\n  });\n\n  it('honours length', () => {\n    const f = forecastDue([card('a')], { a: st(addDays(today, 3)) }, today, 3);\n    expect(f.days).toHaveLength(3);\n    expect(f.later).toBe(1);\n  });\n\n  it('labels days', () => {\n    expect(forecastLabel(0)).toBe('Today');\n    expect(forecastLabel(1)).toBe('Tomorrow');\n    expect(forecastLabel(4)).toBe('In 4 days');\n  });\n\n  it('does not mutate states', () => {\n    const states: States = { a: st(today) };\n    const snap = JSON.stringify(states);\n    forecastDue([card('a')], states, today);\n    expect(JSON.stringify(states)).toBe(snap);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/tests/forecast.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/index.html", "old_string": "        <ul id=\"errors\"></ul>\n", "new_string": "        <ul id=\"errors\"></ul>\n        <section id=\"forecast\" hidden aria-labelledby=\"forecast-title\">\n          <p id=\"forecast-title\">Reviews coming up</p>\n          <ol id=\"forecast-days\"></ol>\n        </section>\n"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/index.html has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/src/app.ts", "old_string": "    renderCardList();\n  }\n\n  function renderCardList", "new_string": "    renderForecast();\n    renderCardList();\n  }\n\n  function renderForecast(): void {\n    const section = document.getElementById('forecast') as HTMLElement;\n    const list = document.getElementById('forecast-days') as HTMLElement;\n    const f = forecastDue(cards, states, todayString(new Date()));\n    const total = f.later + f.days.reduce((n, d) => n + d.count, 0);\n    section.hidden = cards.length === 0 || total === 0;\n    const items = f.days.map((d, i) => `${forecastLabel(i)}: ${d.count}`);\n    items.push(`Later: ${f.later}`);\n    list.replaceChildren(\n      ...items.map((t) => {\n        const li = document.createElement('li');\n        li.textContent = t;\n        return li;\n      }),\n    );\n  }\n\n  function renderCardList"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/src/app.ts", "old_string": "import { formatNextReview", "new_string": "import { forecastDue, forecastLabel } from './forecast';\nimport { formatNextReview"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/README.md", "old_string": "(for example `Next review: tomorrow, 10 cards.`).", "new_string": "(for example `Next review: tomorrow, 10 cards.`). Once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted."}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/README.md has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/tests/ui.test.ts", "old_string": "    open();\n    click('list-edit-delete');\n    const after = JSON.parse(localStorage.getItem('fc.states')!);\n    expect(Object.keys(after)).toHaveLength(9);", "new_string": "    const franceId = (rows()[0] as HTMLElement).dataset.id!;\n    expect(before[franceId]).toBeDefined();\n    open();\n    click('list-edit-delete');\n    const after = JSON.parse(localStorage.getItem('fc.states')!);\n    expect(Object.keys(after)).toHaveLength(9);\n    expect(after[franceId]).toBeUndefined();"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/tests/ui.test.ts has been updated successfully.
+
+[tool_use Bash] {"command": "printf '\\n#forecast-title {\\n  margin: 0.5em 0 0.25em;\\n  font-size: inherit;\\n}\\n\\n#forecast-days {\\n  display: flex;\\n  flex-wrap: wrap;\\n  gap: 0.25em 1em;\\n  margin: 0;\\n  padding: 0;\\n  list-style: none;\\n}\\n' >> src/style.css; tail -3 tests/ui.test.ts"}
+
+[tool_result]     expect(document.activeElement).toBe($('card-filter'));
+  });
+});
+
+[assistant] Now the UI tests, appended via a file write.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/tests/forecast-ui.part", "content": "\ndescribe('forecast', () => {\n  const lis = () => Array.from($('forecast-days').querySelectorAll('li')).map((l) => l.textContent!);\n  const reviewAll = async () => {\n    await boot();\n    click('load');\n    click('start');\n    for (let i = 0; i < 10; i++) {\n      key(' ');\n      key('3');\n    }\n    click('done');\n  };\n\n  it('is hidden for a fresh deck', async () => {\n    await boot();\n    click('load');\n    expect(($('forecast') as HTMLElement).hidden).toBe(true);\n  });\n\n  it('lists 8 entries summing to the reviewed cards', async () => {\n    await reviewAll();\n    expect(($('forecast') as HTMLElement).hidden).toBe(false);\n    const items = lis();\n    expect(items).toHaveLength(8);\n    expect(items[0]).toBe('Today: 0');\n    expect(items[7].startsWith('Later: ')).toBe(true);\n    expect(items.reduce((n, t) => n + Number(t.split(': ')[1]), 0)).toBe(10);\n  });\n\n  it('matches the review count of the summary', async () => {\n    const { parseDeck } = await import('../src/parser');\n    const { SAMPLE_DECK } = await import('../src/sample');\n    const cards = parseDeck(SAMPLE_DECK).cards;\n    const today = todayString(new Date());\n    const past = { repetitions: 2, easiness: 2.5, interval: 6, due: addDays(today, -3) };\n    localStorage.setItem('fc.deckText', SAMPLE_DECK);\n    localStorage.setItem('fc.states', JSON.stringify({ [cards[0].id]: past, [cards[1].id]: past }));\n    await boot();\n    expect(lis()[0]).toBe('Today: 2');\n    expect($('summary').textContent).toContain('(2 review,');\n  });\n\n  it('ignores unsaved textarea changes', async () => {\n    await reviewAll();\n    const before = lis();\n    const area = $('deck-text') as HTMLTextAreaElement;\n    area.value += '\\nX :: Y';\n    area.dispatchEvent(new Event('input', { bubbles: true }));\n    expect(lis()).toEqual(before);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15/tests/forecast-ui.part (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "cat tests/forecast-ui.part >> tests/ui.test.ts && rm tests/forecast-ui.part && npm test 2>&1 | tail -25; npm run build 2>&1 | tail -8"}
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+sh: vitest: command not found
+
+> telefone-sem-fio@0.1.0 build
+> tsc --noEmit && vite build
+
+sh: tsc: command not found
+
+[tool_use Bash] {"command": "npm install 2>&1 | tail -3; npm test 2>&1 | tail -25; npm run build 2>&1 | tail -8"}
+
+[tool_result]   run `npm fund` for details
+
+found 0 vulnerabilities
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-15
+
+
+ Test Files  10 passed (10)
+      Tests  167 passed (167)
+   Start at  08:30:58
+   Duration  648ms (tests 34%, environment 33%, transform 23%, import 7%, worker 2%)
+
+✓ 16 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  4.83 kB │ gzip: 1.30 kB
+dist/assets/index-XGPU8VpD.css   1.89 kB │ gzip: 0.78 kB
+dist/assets/index-CfgAm2x0.js   16.02 kB │ gzip: 6.19 kB
+
+✓ built in 177ms
+
+[tool_use Bash] {"command": "rm -rf dist; printf 'None.\\n\\n— Darryl, Implementer, Day 15\\n' > DEVIATIONS.md; mkdir -p _diary\ncat > _diary/en.md <<'EOF'\n## What I received\nA spec for a \"Reviews coming up\" forecast: a pure `forecastDue` function, a small list in the deck view, tests, and one tightened Day 14 assertion.\n\n## What I did\nAdded `src/forecast.ts`, the `#forecast` markup, `renderForecast()` called from `renderSummary()`, a little CSS, a README sentence, 7 unit tests and 4 UI tests, plus the stronger \"which state was removed\" assertion. 167 tests pass and the build succeeds. I had to run `npm install` first because node_modules was absent.\n\n## Where I deviated and why\nNowhere. One small choice: I hide the block using the total of all counts, which is equivalent to \"no card has a state\".\n\n## My score for the spec I received (1–5) and why\n5. Precise, small, with testable acceptance criteria and clear edge cases (overdue, orphans, new cards). Nothing needed guessing.\nEOF\ncat > _diary/pt.md <<'EOF'\n## O que recebi\nUma spec para a previsão \"Reviews coming up\": a função pura `forecastDue`, uma lista pequena na tela do baralho, testes e uma asserção do Dia 14 reforçada.\n\n## O que fiz\nCriei `src/forecast.ts`, o markup `#forecast`, `renderForecast()` chamada por `renderSummary()`, um pouco de CSS, uma frase no README, 7 testes unitários e 4 de UI, além da asserção mais forte sobre qual estado foi removido. 167 testes passam e o build funciona. Precisei rodar `npm install` antes, pois não havia node_modules.\n\n## Onde me desviei e por quê\nEm nenhum ponto. Uma pequena escolha: escondo o bloco usando a soma de todas as contagens, o que equivale a \"nenhum cartão tem estado\".\n\n## Minha nota para a spec recebida (1–5) e por quê\n5. Precisa, pequena, com critérios testáveis e casos de borda claros (atrasados, órfãos, cartões novos). Nada precisou ser adivinhado.\nEOF\necho 5 > _diary/score.txt"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] The "Reviews coming up" list is in the deck view, and I made no deviations from the spec. `npm test` passes with 167 tests (156 before), and `npm run build` succeeds. I couldn't open the app in a browser, so the new block is covered by the jsdom tests only.
+
+- **Function:** `forecastDue` and `forecastLabel` are in the new `src/forecast.ts`, which is pure.
+- **Deck view:** `renderForecast()` runs from `renderSummary()`. It shows today, the next six days and a **Later** count, and it is hidden when no card has a schedule.
+- **Other changes:** I added the markup, a small amount of CSS for the new block, and the README sentence.
+- **Tests:** `tests/forecast.test.ts` holds the 7 unit tests, and a new `describe('forecast', …)` block in `tests/ui.test.ts` holds 4 UI tests. I also tightened the Day 14 test so it checks that France's state is the one removed.
+
+`node_modules` was missing, so I had to run `npm install` before the tests would run. `DEVIATIONS.md` says "None." and the three diary files are written. I scored the spec 5.
+
+=== session end · success · turns 20
+The "Reviews coming up" list is in the deck view, and I made no deviations from the spec. `npm test` passes with 167 tests (156 before), and `npm run build` succeeds. I couldn't open the app in a browser, so the new block is covered by the jsdom tests only.
+
+- **Function:** `forecastDue` and `forecastLabel` are in the new `src/forecast.ts`, which is pure.
+- **Deck view:** `renderForecast()` runs from `renderSummary()`. It shows today, the next six days and a **Later** count, and it is hidden when no card has a schedule.
+- **Other changes:** I added the markup, a small amount of CSS for the new block, and the README sentence.
+- **Tests:** `tests/forecast.test.ts` holds the 7 unit tests, and a new `describe('forecast', …)` block in `tests/ui.test.ts` holds 4 UI tests. I also tightened the Day 14 test so it checks that France's state is the one removed.
+
+`node_modules` was missing, so I had to run `npm install` before the tests would run. `DEVIATIONS.md` says "None." and the three diary files are written. I scored the spec 5.
