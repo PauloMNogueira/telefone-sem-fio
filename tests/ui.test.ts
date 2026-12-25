@@ -867,10 +867,13 @@ describe('card list delete', () => {
     click('done');
     const before = JSON.parse(localStorage.getItem('fc.states')!);
     expect(Object.keys(before)).toHaveLength(10);
+    const franceId = (rows()[0] as HTMLElement).dataset.id!;
+    expect(before[franceId]).toBeDefined();
     open();
     click('list-edit-delete');
     const after = JSON.parse(localStorage.getItem('fc.states')!);
     expect(Object.keys(after)).toHaveLength(9);
+    expect(after[franceId]).toBeUndefined();
     for (const id of Object.keys(after)) expect(after[id]).toEqual(before[id]);
   });
 
@@ -939,5 +942,57 @@ describe('card list delete', () => {
     dirty();
     click('list-edit-cancel');
     expect(document.activeElement).toBe($('card-filter'));
+  });
+});
+
+describe('forecast', () => {
+  const lis = () => Array.from($('forecast-days').querySelectorAll('li')).map((l) => l.textContent!);
+  const reviewAll = async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    click('done');
+  };
+
+  it('is hidden for a fresh deck', async () => {
+    await boot();
+    click('load');
+    expect(($('forecast') as HTMLElement).hidden).toBe(true);
+  });
+
+  it('lists 8 entries summing to the reviewed cards', async () => {
+    await reviewAll();
+    expect(($('forecast') as HTMLElement).hidden).toBe(false);
+    const items = lis();
+    expect(items).toHaveLength(8);
+    expect(items[0]).toBe('Today: 0');
+    expect(items[7].startsWith('Later: ')).toBe(true);
+    expect(items.reduce((n, t) => n + Number(t.split(': ')[1]), 0)).toBe(10);
+  });
+
+  it('matches the review count of the summary', async () => {
+    const { parseDeck } = await import('../src/parser');
+    const { SAMPLE_DECK } = await import('../src/sample');
+    const cards = parseDeck(SAMPLE_DECK).cards;
+    const today = todayString(new Date());
+    const past = { repetitions: 2, easiness: 2.5, interval: 6, due: addDays(today, -3) };
+    localStorage.setItem('fc.deckText', SAMPLE_DECK);
+    localStorage.setItem('fc.states', JSON.stringify({ [cards[0].id]: past, [cards[1].id]: past }));
+    await boot();
+    expect(lis()[0]).toBe('Today: 2');
+    expect($('summary').textContent).toContain('(2 review,');
+  });
+
+  it('ignores unsaved textarea changes', async () => {
+    await reviewAll();
+    const before = lis();
+    const area = $('deck-text') as HTMLTextAreaElement;
+    area.value += '\nX :: Y';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(lis()).toEqual(before);
   });
 });

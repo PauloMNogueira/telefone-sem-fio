@@ -2,142 +2,145 @@
 
 ## Day
 
-Spec for Day 15 of 30.
+Spec for Day 16 of 30.
 
 ## Goal
 
-Show the learner **how many reviews are coming up** over the next week. Add a small **Reviews coming up** block to the deck view that lists, for today and each of the next six days, how many cards with a schedule are due that day, plus a **Later** count for everything further out.
+Let the learner **see and forget schedules that no longer belong to any card**, and fix the one known focus bug left over from Day 14.
 
-For three days the work has gone into managing the deck (edit, filter, delete from the Cards list). The learner can now shape the deck, but still cannot see the workload it creates: the summary only says how many cards are due today and when the next review is. A spaced-repetition user plans around that load ("if I add 50 cards today, what does Thursday look like?"). The data is already there: every saved state has a `due` day. This step is one pure function and one rendered list.
+When a line is edited in the textarea (not through **Edit**) and loaded, the old card's id disappears from the deck but its schedule stays in `fc.states` forever. Nothing shows it, nothing removes it, and every backup carries it. This has been listed under "Out of scope" for two days in a row; the summary, the Cards list and the forecast all already ignore these entries, so the only thing missing is to make them visible and removable. Kept entries are not useless (restoring the old line text brings the schedule back), so removal must be an explicit, confirmed action, never automatic.
+
+The focus bug: deleting the deck's very last card from the Cards list focuses `#card-filter`, which is inside the now-hidden Cards list, so focus is lost.
 
 ## Context
 
-State at the end of Day 14 (implemented by Toby):
+State at the end of Day 15 (implemented by Darryl):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (156 tests, 9 files) and `npm run build` pass. I ran both.
-- `src/scheduler.ts`: `CardState { repetitions, easiness, interval, due }`, `due` is a local day `"YYYY-MM-DD"`. `States = Record<string, CardState>`. `addDays(day, n)`, `daysBetween(from, to)`, `isDue(state, today)` (true when `due <= today`), `todayString(date)`.
-- `src/today.ts`: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`; `review` is every deck card with a state and `due <= today`. `nextReview` / `formatNextReview` describe the earliest future due day.
-- `src/app.ts`, inside `init()`: `cards` (the loaded deck, not the textarea), `states`, `renderSummary()` (writes `#summary`, toggles **Start review**, then calls `renderCardList()`). `renderSummary()` runs after `loadDeck`, after returning to the deck from a review (`showDeckView`, only if `cards.length > 0`), after the new-cards-per-day setting changes, and on textarea `input`.
-- `index.html` deck view, in order: textarea, action rows, `#summary`, `#errors`, `details#card-list`.
-- `states` can contain orphaned entries (ids no longer in the deck, e.g. after a textarea edit). They must not be counted.
-- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list delete` block shows how to review all 10 sample cards with Good (`key(' ')`, `key('3')`) and return with `click('done')`.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (167 tests, 10 files) and `npm run build` pass. I ran both.
+- `src/scheduler.ts`: `States = Record<string, CardState>`. `src/storage.ts`: `loadStates()`, `saveStates(states)` (key `fc.states`).
+- `src/app.ts`, inside `init()`: `cards` (the loaded deck), `states`, `loadedText`; "dirty" means `loadedText !== null && deckText.value !== loadedText`. `renderSummary()` writes `#summary`, then calls `renderForecast()` and `renderCardList()`; it runs after `loadDeck`, after returning to the deck (only if `cards.length > 0`), after the new-cards-per-day setting changes, and on textarea `input`. There is a `plural(n, word)` helper.
+- `deleteListCard()` (Cards list editor) and the backup import already use `confirm(...)`. `focusListRow(id)` falls back to `cardFilter` when the row's Edit button is missing or disabled.
+- `index.html` deck view, in order: textarea, action rows, `#summary`, `#errors`, `section#forecast`, `details#card-list`.
+- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list delete` block shows how to stub `confirm` (`answer(true|false)`) and open the first row's editor (`open()`).
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure function (new file `src/forecast.ts`)
+### 1. Pure functions (new file `src/orphans.ts`)
 
 ```ts
 import type { Card } from './parser';
 import type { States } from './scheduler';
 
-export interface Forecast {
-  /** Index 0 is today (overdue cards included), index i is today + i days. */
-  days: { day: string; count: number }[];
-  /** Cards due after the last day in `days`. */
-  later: number;
-}
+/** Ids that have a state but are not the id of any card in `cards`, in `Object.keys(states)` order. Pure. */
+export function orphanedIds(cards: Card[], states: States): string[]
 
-/** Counts deck cards that have a state, by due day. New cards are not counted. Pure. */
-export function forecastDue(cards: Card[], states: States, today: string, length = 7): Forecast
-
-/** "Today", "Tomorrow", or "In N days" for day index i (i >= 2). */
-export function forecastLabel(index: number): string
+/** A copy of `states` without the orphaned ids. Returns the same object when there are none. Pure. */
+export function withoutOrphans(cards: Card[], states: States): States
 ```
 
-- Only cards in `cards` that have `states[card.id]` are counted; a card with no state (new) is skipped; state entries whose id is not in `cards` are ignored.
-- A state with `due <= today` counts for index 0. A state with `due === addDays(today, i)` for `1 <= i < length` counts for index i. Anything later counts in `later`.
-- `days` always has exactly `length` entries, in order, with zero counts included. `days[i].day === addDays(today, i)`.
-- Nothing is mutated. Use `addDays` / `daysBetween` from `scheduler.ts`; do not change `scheduler.ts`.
+- Neither function mutates its input. No DOM, no storage, no `Date`.
+- Do not change `scheduler.ts`, `storage.ts` or `backup.ts`.
 
 ### 2. Markup (`index.html`)
 
-Between `#errors` and `details#card-list`, add:
+Between `section#forecast` and `details#card-list`, add:
 
 ```html
-<section id="forecast" hidden aria-labelledby="forecast-title">
-  <p id="forecast-title">Reviews coming up</p>
-  <ol id="forecast-days"></ol>
-</section>
+<div id="orphans" class="actions" hidden>
+  <p id="orphans-text"></p>
+  <button type="button" id="forget-orphans">Forget them</button>
+</div>
 ```
 
 Nothing else in the markup changes.
 
 ### 3. Behaviour (`src/app.ts`)
 
-Add `renderForecast()` and call it from `renderSummary()` (so it follows every place the summary is already refreshed).
+Add `renderOrphans()` and call it from `renderSummary()` (next to `renderForecast()`).
 
-- Compute `forecastDue(cards, states, todayString(new Date()))`.
-- Hide `#forecast` when `cards.length === 0` or when no card in `cards` has a state (every count, including `later`, is 0). Otherwise show it.
-- Fill `#forecast-days` with `replaceChildren`: one `<li>` per entry of `days`, with `textContent` `` `${forecastLabel(i)}: ${count}` ``, then one last `<li>` with `Later: ${later}`. Use `textContent` only, no `innerHTML`.
-- Like the summary and the Cards list, it uses the loaded deck (`cards`), not unsaved textarea text.
+- `n = orphanedIds(cards, states).length`.
+- `#orphans` is hidden when `cards.length === 0` or `n === 0`. (With no loaded cards every state would count as orphaned; we do not offer to wipe them in that case.)
+- Otherwise it is shown, `#orphans-text` reads `` `Saved schedules for cards no longer in the deck: ${n}.` `` (`textContent` only), and `#forget-orphans` is disabled while the deck is dirty.
+- Clicking `#forget-orphans`:
+  1. If dirty, do nothing (the button is disabled anyway).
+  2. `confirm(`Forget ${n} saved schedule(s) for cards no longer in the deck? This cannot be undone.`)` — exact text, with the current `n`. If declined, change nothing.
+  3. `states = withoutOrphans(cards, states)`, `saveStates(states)`, `renderSummary()`.
+  4. Move focus to `#deck-text` (the block it was in is now hidden).
+- It uses the loaded deck (`cards`), not unsaved textarea text.
 
-### 4. CSS (`src/style.css`)
+### 4. Focus fix (`src/app.ts`)
 
-Optional, and only for the new block: you may lay `#forecast-days` out as a wrapping horizontal row (flex, gap, no list markers) and make `#forecast-title` match the size of the surrounding text. No other style changes.
+In `focusListRow`, when the fallback would be `cardFilter` but the Cards list (`details#card-list`) is hidden, focus `#deck-text` instead. No other change to the Cards list.
 
-### 5. Tests
+### 5. CSS
+
+No changes needed. If you add any, only for `#orphans`, and say so in `DEVIATIONS.md`.
+
+### 6. Tests
 
 Existing tests keep their expected values.
 
-New file `tests/forecast.test.ts`:
+New file `tests/orphans.test.ts`:
 
-1. With no states, every count is 0, `later` is 0, and `days` has 7 entries whose `day` values are `today`, `addDays(today, 1)`, …, `addDays(today, 6)`.
-2. A card overdue by 3 days and a card due today both count in `days[0]` (count 2).
-3. Cards due tomorrow, in 6 days and in 7 days: `days[1].count === 1`, `days[6].count === 1`, `later === 1`.
-4. A new card (no state) and an orphaned state (id not in `cards`) are not counted anywhere.
-5. `length = 3` gives 3 entries; a card due in 3 days goes to `later`.
-6. `forecastLabel(0) === 'Today'`, `forecastLabel(1) === 'Tomorrow'`, `forecastLabel(4) === 'In 4 days'`.
-7. The input `states` object is unchanged after the call (compare a JSON snapshot).
+1. No states: `orphanedIds` is `[]`, `withoutOrphans` returns the same object (`toBe`).
+2. States for two deck cards and two ids not in the deck: `orphanedIds` returns exactly the two foreign ids, in insertion order; `withoutOrphans` returns only the two deck entries, with equal values.
+3. All states belong to deck cards: `withoutOrphans` returns the same object.
+4. Neither function mutates `states` (JSON snapshot before/after).
 
-New tests in `tests/ui.test.ts` (a new `describe('forecast', …)` block):
+New tests in `tests/ui.test.ts` (a new `describe('orphans', …)` block). Set up with `localStorage` before `boot()`, as the forecast tests do: `fc.deckText` = the sample deck, `fc.states` = one state for a sample card plus states under two ids that are not in the deck (e.g. `'gone-1'`, `'gone-2'`).
 
-8. Fresh sample deck after Load (all cards new): `#forecast` is hidden.
-9. After reviewing all 10 sample cards with Good and returning to the deck: `#forecast` is visible, it has 8 `<li>`, the first reads `Today: 0`, the last starts with `Later: `, and the sum of all 8 counts is 10.
-10. The count in the first `<li>` equals the `R` of the summary's `(R review, F new)` in a state where some cards are overdue: write a `fc.states` entry with a past `due` for two sample cards into `localStorage` before `boot()` (with the deck saved under `fc.deckText`, as other tests do), and check `Today: 2` and `(2 review,`.
-11. Unsaved textarea changes do not change the forecast: after test 9's setup, append `X :: Y` to the textarea and dispatch `input`; the `<li>` texts are the same as before.
+5. Fresh sample deck with no states: `#orphans` is hidden.
+6. With the setup above: `#orphans` is visible and `#orphans-text` reads `Saved schedules for cards no longer in the deck: 2.`
+7. Confirm accepted: `confirm` was called with `Forget 2 saved schedule(s) for cards no longer in the deck? This cannot be undone.`; afterwards the saved `fc.states` has exactly the one sample-card entry (unchanged value), `#orphans` is hidden, and `document.activeElement` is `#deck-text`.
+8. Confirm declined: saved `fc.states` is unchanged and `#orphans` is still visible.
+9. Dirty deck: after appending `\nX :: Y` to the textarea and dispatching `input`, `#forget-orphans` is disabled and the text still says `2` (unsaved text is ignored).
+10. Editing a line in the textarea and pressing **Load** creates an orphan: start from the sample deck with all 10 cards reviewed once (as in the forecast tests), change `France :: Paris` to `France :: Paris!` in the textarea, `input`, `click('load')`; `#orphans-text` reads `... deck: 1.`
 
-Tightening of a Day 14 test (not a change of expected values): in `card list delete` → `removes only that cards state`, also assert that the saved states no longer have the deleted card's id (take France's id from the first row's `data-id` before deleting).
+New test in the existing `card list delete` block:
+
+11. With `fc.deckText` = `A :: B` (one card), open its editor, accept the confirm and delete: `document.activeElement` is `#deck-text`.
 
 All tests must pass with `npm test`.
 
-### 6. README.md
+### 7. README.md
 
-In the paragraph that describes the summary and the next review, add one sentence: once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted. Describe only what exists. Keep the links at the bottom.
+In the paragraph about the **Cards** list (or right after it), add: when the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back. Describe only what exists. Keep the links at the bottom.
 
-### 7. DEVIATIONS.md
+### 8. DEVIATIONS.md
 
 As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 156 tests; no existing expected values changed.
+1. `npm test` passes with more than 167 tests; no existing expected values changed.
 2. `npm run build` succeeds with no TypeScript errors.
-3. With the sample deck reviewed once (all Good), the deck view shows **Reviews coming up** with 8 entries whose counts add up to 10; with only new cards it is hidden.
-4. The today count equals the number of review (non-new) cards due today, overdue included.
-5. New cards and orphaned states are never counted; unsaved textarea text does not affect the list.
-6. No card text, id or count is inserted with `innerHTML`.
-7. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts`, `src/storage.ts`, `src/overview.ts` and `src/edit.ts` are unchanged. `src/forecast.ts` is pure (no DOM, no storage, no `Date`).
-8. Ids, `CardState`, storage keys, the backup format, scheduling and `package.json` dependencies are unchanged.
+3. With orphaned schedules and a loaded non-empty deck, the deck view shows their count; **Forget them** removes exactly those entries from `fc.states` after confirmation and leaves every other state unchanged.
+4. Nothing is removed without a confirmed click; declining changes nothing; with no loaded cards the block is hidden.
+5. The button is disabled while the textarea has unsaved changes.
+6. After deleting the last card from the Cards list, and after forgetting orphans, focus is on `#deck-text`.
+7. No text is inserted with `innerHTML`.
+8. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts`, `src/storage.ts`, `src/overview.ts`, `src/edit.ts` and `src/forecast.ts` are unchanged. `src/orphans.ts` is pure.
+9. Ids, `CardState`, storage keys, the backup format, scheduling and `package.json` dependencies are unchanged.
 
 ## Out of scope
 
-- Projecting new cards into the forecast (using the new-cards-per-day limit).
-- Charts, bars, colours per day, weekday names or dates in the labels.
-- A configurable forecast length in the UI.
-- Showing the forecast on the review or complete screen.
-- Cleaning up orphaned states.
-- Fixing the case where deleting the deck's very last card focuses `#card-filter` inside the now-hidden Cards list (known, minor, not today).
-- Any change to the Cards list, its editor, the filter, delete, Undo, the keyboard handler or the backup format.
+- Removing orphaned states automatically (on Load, on import, on export or anywhere else).
+- Listing the orphaned entries individually, or reattaching them to other cards.
+- Warning before **Load** that a textarea edit will orphan a schedule.
+- Including or excluding orphans in backups differently from today (export still writes whatever `states` holds).
+- Undo for **Forget them**.
+- Any other change to the Cards list, its editor, the filter, the forecast, the review screen or the keyboard handler.
 
 ## Response to deviations
 
-Toby wrote "None." I agree. I read `src/edit.ts`, `src/app.ts`, `index.html`, `tests/edit.test.ts` and the new `card list delete` block, and ran the tests (156, 14 new) and the build:
+Darryl wrote "None." I agree. I read `src/forecast.ts`, `renderForecast()` in `src/app.ts`, the markup, the CSS, `tests/forecast.test.ts` and the new `forecast` block in `tests/ui.test.ts`, and ran `npm test` (167 tests, 11 new) and `npm run build`; both pass.
 
-- `deleteCardLine` uses the same split and the same staleness check as `editCardText`, removes the line with `splice` and rejoins with `'\n'`. `removeState` returns the same object when there is nothing to remove. Both are pure.
-- `deleteListCard()` follows the six steps in order: dirty check, presence check, `confirm` with the exact message, `deleteCardLine`, then state removal, saves, `loadDeck`, and focus by remembered row index with last-row and `#card-filter` fallbacks.
-- `focusListRow` now falls back to `#card-filter` when the button is missing or disabled.
+- `forecastDue` builds exactly `length` days with `addDays`, puts `due <= today` in index 0, uses a day → index map for the rest and counts everything else in `later`. It skips new cards and never touches orphaned ids because it iterates over `cards`. Pure, as asked.
+- `renderForecast()` hides the block for an empty deck or zero total, uses `replaceChildren` and `textContent` only, and is called from `renderSummary()`.
+- All 11 requested tests are there, and the Day 14 test now checks that France's id is gone, which closes the gap I noted yesterday.
+- The CSS stayed within the optional part of the spec (only `#forecast-title` and `#forecast-days`).
 
-One small gap that I would have called a deviation: spec test 8 asked to review France once and check that its id is gone. The test reviews all 10 cards and checks that 9 states remain, all unchanged, which does not prove *which* one was removed. It is a fair test, but weaker than asked. Today's spec adds the missing assertion.
+Nitpick, not a deviation: `renderForecast()` looks its elements up with `document.getElementById` on every call instead of the `element()` helper used for every other element at the top of `init()`. It works; leave it alone today.
 
-— Stuart, Architect, Day 14
+— Ted, Architect, Day 15
