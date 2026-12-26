@@ -671,5 +671,52 @@
         }
       ]
     }
+  },
+  {
+    "day": 16,
+    "date": "2026-12-26",
+    "lost": false,
+    "implementer": "Erin",
+    "architect": "Leslie",
+    "implementer_score": 4,
+    "architect_score": 5,
+    "judge_score": null,
+    "pr": "https://github.com/PauloMNogueira/telefone-sem-fio/pull/15",
+    "metrics": {
+      "implementer": [
+        {
+          "model": "claude-sonnet-5-5",
+          "attempt": 1,
+          "exit_code": 0,
+          "timed_out": false,
+          "subtype": "success",
+          "num_turns": 15,
+          "duration_min": 1.0,
+          "cost_usd_equiv": 0.29854749999999997,
+          "input_tokens": 24,
+          "output_tokens": 9913,
+          "cache_read_tokens": 354495,
+          "cache_write_tokens": 40980,
+          "problems": []
+        }
+      ],
+      "architect": [
+        {
+          "model": "claude-opus-5-5",
+          "attempt": 1,
+          "exit_code": 0,
+          "timed_out": false,
+          "subtype": "success",
+          "num_turns": 15,
+          "duration_min": 1.9,
+          "cost_usd_equiv": 0.7057674000000002,
+          "input_tokens": 24,
+          "output_tokens": 11314,
+          "cache_read_tokens": 415757,
+          "cache_write_tokens": 49530,
+          "problems": []
+        }
+      ]
+    }
   }
 ]

@@ -1,0 +1,425 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "cat SPEC.md; ls; cat DEVIATIONS.md | head -20"}
+
+[tool_result] # SPEC.md
+
+## Day
+
+Spec for Day 16 of 30.
+
+## Goal
+
+Let the learner **see and forget schedules that no longer belong to any card**, and fix the one known focus bug left over from Day 14.
+
+When a line is edited in the textarea (not through **Edit**) and loaded, the old card's id disappears from the deck but its schedule stays in `fc.states` forever. Nothing shows it, nothing removes it, and every backup carries it. This has been listed under "Out of scope" for two days in a row; the summary, the Cards list and the forecast all already ignore these entries, so the only thing missing is to make them visible and removable. Kept entries are not useless (restoring the old line text brings the schedule back), so removal must be an explicit, confirmed action, never automatic.
+
+The focus bug: deleting the deck's very last card from the Cards list focuses `#card-filter`, which is inside the now-hidden Cards list, so focus is lost.
+
+## Context
+
+State at the end of Day 15 (implemented by Darryl):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (167 tests, 10 files) and `npm run build` pass. I ran both.
+- `src/scheduler.ts`: `States = Record<string, CardState>`. `src/storage.ts`: `loadStates()`, `saveStates(states)` (key `fc.states`).
+- `src/app.ts`, inside `init()`: `cards` (the loaded deck), `states`, `loadedText`; "dirty" means `loadedText !== null && deckText.value !== loadedText`. `renderSummary()` writes `#summary`, then calls `renderForecast()` and `renderCardList()`; it runs after `loadDeck`, after returning to the deck (only if `cards.length > 0`), after the new-cards-per-day setting changes, and on textarea `input`. There is a `plural(n, word)` helper.
+- `deleteListCard()` (Cards list editor) and the backup import already use `confirm(...)`. `focusListRow(id)` falls back to `cardFilter` when the row's Edit button is missing or disabled.
+- `index.html` deck view, in order: textarea, action rows, `#summary`, `#errors`, `section#forecast`, `details#card-list`.
+- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list delete` block shows how to stub `confirm` (`answer(true|false)`) and open the first row's editor (`open()`).
+- The sandbox cannot open a local port. Rely on the jsdom tests.
+
+## Requirements
+
+### 1. Pure functions (new file `src/orphans.ts`)
+
+```ts
+import type { Card } from './parser';
+import type { States } from './scheduler';
+
+/** Ids that have a state but are not the id of any card in `cards`, in `Object.keys(states)` order. Pure. */
+export function orphanedIds(cards: Card[], states: States): string[]
+
+/** A copy of `states` without the orphaned ids. Returns the same object when there are none. Pure. */
+export function withoutOrphans(cards: Card[], states: States): States
+```
+
+- Neither function mutates its input. No DOM, no storage, no `Date`.
+- Do not change `scheduler.ts`, `storage.ts` or `backup.ts`.
+
+### 2. Markup (`index.html`)
+
+Between `section#forecast` and `details#card-list`, add:
+
+```html
+<div id="orphans" class="actions" hidden>
+  <p id="orphans-text"></p>
+  <button type="button" id="forget-orphans">Forget them</button>
+</div>
+```
+
+Nothing else in the markup changes.
+
+### 3. Behaviour (`src/app.ts`)
+
+Add `renderOrphans()` and call it from `renderSummary()` (next to `renderForecast()`).
+
+- `n = orphanedIds(cards, states).length`.
+- `#orphans` is hidden when `cards.length === 0` or `n === 0`. (With no loaded cards every state would count as orphaned; we do not offer to wipe them in that case.)
+- Otherwise it is shown, `#orphans-text` reads `` `Saved schedules for cards no longer in the deck: ${n}.` `` (`textContent` only), and `#forget-orphans` is disabled while the deck is dirty.
+- Clicking `#forget-orphans`:
+  1. If dirty, do nothing (the button is disabled anyway).
+  2. `confirm(`Forget ${n} saved schedule(s) for cards no longer in the deck? This cannot be undone.`)` — exact text, with the current `n`. If declined, change nothing.
+  3. `states = witho
+… [6066 chars truncated]
+
+[tool_use Bash] {"command": "grep -n \"renderForecast\\|function renderSummary\\|focusListRow\\|cardFilter\\|const element\\|function element\\|import \\|confirm\" src/app.ts | head -60; grep -n \"forecast\\|card-list\" index.html; grep -n \"Cards\" README.md; grep -n \"card list delete\" -A40 tests/ui.test.ts | head -80; grep -n \"describe('forecast'\" -A40 tests/ui.test.ts | head -70"}
+
+[tool_result] 1:import { deleteCardLine, editCardText, moveState, removeState } from './edit';
+2:import { parseDeck, type Card, type ParseError } from './parser';
+3:import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+4:import {
+14:import { describeCards, matchesFilter } from './overview';
+15:import { forecastDue, forecastLabel } from './forecast';
+16:import { formatNextReview, nextReview, selectToday } from './today';
+17:import { createBackup, parseBackup } from './backup';
+18:import {
+29:import { SAMPLE_DECK } from './sample';
+30:import './style.css';
+32:function element<T extends HTMLElement = HTMLElement>(id: string): T {
+60:  const cardFilter = element<HTMLInputElement>('card-filter');
+106:  function renderSummary(): void {
+117:    renderForecast();
+121:  function renderForecast(): void {
+141:    const filtering = cardFilter.value.trim() !== '';
+143:      matchesFilter(row, cardFilter.value),
+187:  function focusListRow(id: string): void {
+190:    (button && !button.disabled ? button : cardFilter).focus();
+196:    if (id !== null) focusListRow(id);
+236:    focusListRow(finalId);
+249:    if (!confirm(`Delete "${card.front} :: ${card.back}"? Its schedule is removed too.`)) return;
+265:    (target && !target.disabled ? target : cardFilter).focus();
+433:    if (!confirm('Replace your current deck and progress with this backup?')) return;
+479:  cardFilter.addEventListener('input', renderCardList);
+30:        <section id="forecast" hidden aria-labelledby="forecast-title">
+31:          <p id="forecast-title">Reviews coming up</p>
+32:          <ol id="forecast-days"></ol>
+34:        <details id="card-list" hidden>
+16:The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes. The editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. A **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents.
+43:- A card is identified by its text. You can reorder lines or add new ones without losing any schedule. Editing a line in the textarea makes it a new card, but **Edit** in the **Cards** list, or **Edit** (or `E`) during a review, fixes the current card in place: the deck line is rewritten and its schedule is kept. An edit clears Undo.
+824:describe('card list delete', () => {
+825-  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+826-  const cells = (tr: Element) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent);
+827-  const btn = (i: number) => rows()[i].querySelector('button.row-edit') as HTMLButtonElement;
+828-  const open = (i = 0) => btn(i).click();
+829-  const area = () => $('deck-text') as HTMLTextAreaElement;
+830-  const dirty = () => {
+831-    area().value += '\nextra :: card';
+832-    area().dispatchEvent(new Event('input'));
+833-  };
+834-  const confirmStub = vi.fn();
+835-  const answer = (v: boolean) => {
+836-    confirmStub.mockReset();
+837-    confirmStub.mockReturnValue(v);
+838-    vi.stubGlobal('confirm', confirmStub);
+839-  };
+840-  const title = () => document.querySelector('#card-list summary')!.textContent;
+841-  afterEach(() => {
+842-    vi.unstubAllGlobals();
+843-  });
+844-
+845-  it('deletes the card after confirming', async () => {
+846-    answer(true);
+847-    await boot();
+848-    click('load');
+849-    open();
+850-    click('list-edit-delete');
+851-    expect(($('list-edit-form') as HTMLFormElement).hidden).toBe(true);
+852-    expect(title()).toBe('Cards (9)');
+853-    expect(rows().map((r) => cells(r)[1])).not.toContain('France');
+854-    expect(area().value).not.toContain('France :: Paris');
+855-    expect(localStorage.getItem('fc.deckText')).not.toContain('France :: Paris');
+85
+… [1889 chars truncated]
+
+[tool_use Bash] {"command": "sed -n 55,62p src/app.ts; sed -n 100,125p src/app.ts; sed -n 183,192p src/app.ts; sed -n 240,270p src/app.ts; sed -n 20,40p index.html; sed -n 1,30p tests/ui.test.ts; sed -n 989,1010p tests/ui.test.ts; sed -n 12,18p README.md; grep -n \"France\" src/sample.ts"}
+
+[tool_result]   const summary = element('summary');
+  const errorList = element('errors');
+  const cardList = element<HTMLDetailsElement>('card-list');
+  const cardListTitle = element('card-list').querySelector('summary')!;
+  const cardRows = element('card-rows');
+  const cardFilter = element<HTMLInputElement>('card-filter');
+  const filterEmpty = element('card-filter-empty');
+
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+    renderForecast();
+    renderCardList();
+  }
+
+  function renderForecast(): void {
+    const section = document.getElementById('forecast') as HTMLElement;
+    const list = document.getElementById('forecast-days') as HTMLElement;
+    const f = forecastDue(cards, states, todayString(new Date()));
+    const total = f.later + f.days.reduce((n, d) => n + d.count, 0);
+    listError.textContent = '';
+    listEditId = null;
+  }
+
+  function focusListRow(id: string): void {
+    const tr = Array.from(cardRows.querySelectorAll<HTMLElement>('tr')).find((r) => r.dataset.id === id);
+    const button = tr?.querySelector<HTMLButtonElement>('button.row-edit');
+    (button && !button.disabled ? button : cardFilter).focus();
+  }
+
+    if (loadedText !== null && deckText.value !== loadedText) {
+      listError.textContent = 'The deck has unsaved changes: press Load first.';
+      return;
+    }
+    const card = cards.find((c) => c.id === listEditId);
+    if (!card) {
+      listError.textContent = 'This card is no longer in the saved deck.';
+      return;
+    }
+    if (!confirm(`Delete "${card.front} :: ${card.back}"? Its schedule is removed too.`)) return;
+    const result = deleteCardLine(loadedText ?? '', card);
+    if (!result.ok) {
+      listError.textContent = result.error;
+      return;
+    }
+    const index = Array.from(cardRows.querySelectorAll<HTMLElement>('tr')).findIndex(
+      (r) => r.dataset.id === card.id,
+    );
+    states = removeState(states, card.id);
+    saveStates(states);
+    saveDeckText(result.text);
+    deckText.value = result.text;
+    loadDeck(result.text);
+    const buttons = Array.from(cardRows.querySelectorAll<HTMLButtonElement>('button.row-edit'));
+    const target = buttons[Math.max(index, 0)] ?? buttons[buttons.length - 1];
+    (target && !target.disabled ? target : cardFilter).focus();
+  }
+
+  function loadDeck(text: string): void {
+    closeListEditor();
+    const result = parseDeck(text);
+          <button type="button" id="export">Export backup</button>
+          <button type="button" id="import">Import backup</button>
+          <input type="file" id="import-file" accept=".json,application/json" hidden />
+        </div>
+        <div class="actions">
+          <label for="new-per-day">New cards per day</label>
+          <input type="number" id="new-per-day" min="0" step="1" value="20" />
+        </div>
+        <p id="summary" role="status"></p>
+        <ul id="errors"></ul>
+        <section id="forecast" hidden aria-labelledby="forecast-title">
+          <p id="forecast-title">Reviews coming up</p>
+          <ol id="forecast-days"></ol>
+        </section>
+        <details id="card-list" hidden>
+          <summary>Cards</summary>
+         
+… [3547 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > src/orphans.ts <<'EOF'\nimport type { Card } from './parser';\nimport type { States } from './scheduler';\n\n/** Ids that have a state but are not the id of any card in `cards`, in `Object.keys(states)` order. Pure. */\nexport function orphanedIds(cards: Card[], states: States): string[] {\n  const ids = new Set(cards.map((c) => c.id));\n  return Object.keys(states).filter((id) => !ids.has(id));\n}\n\n/** A copy of `states` without the orphaned ids. Returns the same object when there are none. Pure. */\nexport function withoutOrphans(cards: Card[], states: States): States {\n  const orphans = orphanedIds(cards, states);\n  if (orphans.length === 0) return states;\n  const gone = new Set(orphans);\n  const kept: States = {};\n  for (const id of Object.keys(states)) if (!gone.has(id)) kept[id] = states[id];\n  return kept;\n}\nEOF\npython3 - <<'EOF'\np='index.html'\ns=open(p).read()\ns=s.replace('''        </section>\n        <details id=\"card-list\"''','''        </section>\n        <div id=\"orphans\" class=\"actions\" hidden>\n          <p id=\"orphans-text\"></p>\n          <button type=\"button\" id=\"forget-orphans\">Forget them</button>\n        </div>\n        <details id=\"card-list\"''')\nopen(p,'w').write(s)\np='src/app.ts'\ns=open(p).read()\ns=s.replace(\"import { forecastDue\",\"import { orphanedIds, withoutOrphans } from './orphans';\\nimport { forecastDue\",1)\ns=s.replace(\"    renderForecast();\\n    renderCardList();\\n  }\\n\",\"    renderForecast();\\n    renderOrphans();\\n    renderCardList();\\n  }\\n\\n\"+'''  function renderOrphans(): void {\n    const box = element('orphans');\n    const n = orphanedIds(cards, states).length;\n    if (cards.length === 0 || n === 0) {\n      box.hidden = true;\n      return;\n    }\n    box.hidden = false;\n    element('orphans-text').textContent = `Saved schedules for cards no longer in the deck: ${n}.`;\n    element<HTMLButtonElement>('forget-orphans').disabled = loadedText !== null && deckText.value !== loadedText;\n  }\n\n  function forgetOrphans(): void {\n    if (loadedText !== null && deckText.value !== loadedText) return;\n    const n = orphanedIds(cards, states).length;\n    if (cards.length === 0 || n === 0) return;\n    if (!confirm(`Forget ${n} saved schedule(s) for cards no longer in the deck? This cannot be undone.`)) return;\n    states = withoutOrphans(cards, states);\n    saveStates(states);\n    renderSummary();\n    deckText.focus();\n  }\n''',1)\ns=s.replace(\"(button && !button.disabled ? button : cardFilter).focus();\",\"if (button && !button.disabled) button.focus();\\n    else (cardList.hidden ? deckText : cardFilter).focus();\",1)\ns=s.replace(\"(target && !target.disabled ? target : cardFilter).focus();\",\"if (target && !target.disabled) target.focus();\\n    else (cardList.hidden ? deckText : cardFilter).focus();\",1)\ns=s.replace(\"  cardFilter.addEventListener('input', renderCardList);\",\"  cardFilter.addEventListener('input', renderCardList);\\n  element('forget-orphans').addEventListener('click', forgetOrphans);\",1)\nopen(p,'w').write(s)\np='README.md'\ns=open(p).read()\ns=s.replace(\"ignoring case and accents.\\n\",\"ignoring case and accents.\\n\\nWhen the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back.\\n\",1)\nopen(p,'w').write(s)\nEOF\ngrep -n \"removeEventListener\\|return () =>\" src/app.ts | head; grep -n \"cardList.hidden\" src/app.ts"}
+
+[tool_result ERROR] This Bash command contains multiple operations. The following part requires approval: cat <<'EOF'
+import type { Card } from './parser';
+import type { States } from './scheduler';
+
+/** Ids that have a state but are not the id of any card in `cards`, in `Object.keys(states)` order. Pure. */
+export function orphanedIds(cards: Card[], states: States): string[] {
+  const ids = new Set(cards.map((c) => c.id));
+  return Object.keys(states).filter((id) => !ids.has(id));
+}
+
+/** A copy of `states` without the orphaned ids. Returns the same object when there are none. Pure. */
+export function withoutOrphans(cards: Card[], states: States): States {
+  const orphans = orphanedIds(cards, states);
+  if (orphans.length === 0) return states;
+  const gone = new Set(orphans);
+  const kept: States = {};
+  for (const id of Object.keys(states)) if (!gone.has(id)) kept[id] = states[id];
+  return kept;
+}
+EOF
+python3 - <<'EOF'
+p='index.html'
+s=open(p).read()
+s=s.replace('''        </section>
+        <details id="card-list"''','''        </section>
+        <div id="orphans" class="actions" hidden>
+          <p id="orphans-text"></p>
+          <button type="button" id="forget-orphans">Forget them</button>
+        </div>
+        <details id="card-list"''')
+open(p,'w').write(s)
+p='src/app.ts'
+s=open(p).read()
+s=s.replace("import { forecastDue","import { orphanedIds, withoutOrphans } from './orphans';\nimport { forecastDue",1)
+s=s.replace("    renderForecast();\n    renderCardList();\n  }\n","    renderForecast();\n    renderOrphans();\n    renderCardList();\n  }\n\n"+'''  function renderOrphans(): void {
+    const box = element('orphans');
+    const n = orphanedIds(cards, states).length;
+    if (cards.length === 0 || n === 0) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    element('orphans-text').textContent = `Saved schedules for cards no longer in the deck: ${n}.`;
+    element<HTMLButtonElement>('forget-orphans').disabled = loadedText !== null && deckText.value !== loadedText;
+  }
+
+  function forgetOrphans(): void {
+    if (loadedText !== null && deckText.value !== loadedText) return;
+    const n = orphanedIds(cards, states).length;
+    if (cards.length === 0 || n === 0) return;
+    if (!confirm(`Forget ${n} saved schedule(s) for cards no longer in the deck? This cannot be undone.`)) return;
+    states = withoutOrphans(cards, states);
+    saveStates(states);
+    renderSummary();
+    deckText.focus();
+  }
+''',1)
+s=s.replace("(button && !button.disabled ? button : cardFilter).focus();","if (button && !button.disabled) button.focus();\n    else (cardList.hidden ? deckText : cardFilter).focus();",1)
+s=s.replace("(target && !target.disabled ? target : cardFilter).focus();","if (target && !target.disabled) target.focus();\n    else (cardList.hidden ? deckText : cardFilter).focus();",1)
+s=s.replace("  cardFilter.addEventListener('input', renderCardList);","  cardFilter.addEventListener('input', renderCardList);\n  element('forget-orphans').addEventListener('click', forgetOrphans);",1)
+open(p,'w').write(s)
+p='README.md'
+s=open(p).read()
+s=s.replace("ignoring case and accents.\n","ignoring case and accents.\n\nWhen the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back.\n",1)
+open(p,'w').write(s)
+EOF
+grep -n "removeEventListener\|return () =>" src/app.ts
+
+[tool_use Bash] {"command": "grep -n \"cardFilter.addEventListener\" -B3 -A3 src/app.ts"}
+
+[tool_result] 476-  listForm.addEventListener('keydown', (event) => {
+477-    if (event.key === 'Escape') cancelListEditor();
+478-  });
+479:  cardFilter.addEventListener('input', renderCardList);
+480-  deckText.addEventListener('input', () => {
+481-    if (loadedText !== null) renderSummary();
+482-  });
+
+[assistant] Split it into separate steps: write files with the Write tool, then run the Python edits.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16/src/orphans.ts", "content": "import type { Card } from './parser';\nimport type { States } from './scheduler';\n\n/** Ids that have a state but are not the id of any card in `cards`, in `Object.keys(states)` order. Pure. */\nexport function orphanedIds(cards: Card[], states: States): string[] {\n  const ids = new Set(cards.map((c) => c.id));\n  return Object.keys(states).filter((id) => !ids.has(id));\n}\n\n/** A copy of `states` without the orphaned ids. Returns the same object when there are none. Pure. */\nexport function withoutOrphans(cards: Card[], states: States): States {\n  const orphans = orphanedIds(cards, states);\n  if (orphans.length === 0) return states;\n  const gone = new Set(orphans);\n  const kept: States = {};\n  for (const id of Object.keys(states)) if (!gone.has(id)) kept[id] = states[id];\n  return kept;\n}\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16/src/orphans.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16/edit.py", "content": "p='index.html'\ns=open(p).read()\ns=s.replace('''        </section>\n        <details id=\"card-list\"''','''        </section>\n        <div id=\"orphans\" class=\"actions\" hidden>\n          <p id=\"orphans-text\"></p>\n          <button type=\"button\" id=\"forget-orphans\">Forget them</button>\n        </div>\n        <details id=\"card-list\"''')\nopen(p,'w').write(s)\np='src/app.ts'\ns=open(p).read()\ns=s.replace(\"import { forecastDue\",\"import { orphanedIds, withoutOrphans } from './orphans';\\nimport { forecastDue\",1)\ns=s.replace(\"    renderForecast();\\n    renderCardList();\\n  }\\n\",\"    renderForecast();\\n    renderOrphans();\\n    renderCardList();\\n  }\\n\\n\"+'''  function renderOrphans(): void {\n    const box = element('orphans');\n    const n = orphanedIds(cards, states).length;\n    if (cards.length === 0 || n === 0) {\n      box.hidden = true;\n      return;\n    }\n    box.hidden = false;\n    element('orphans-text').textContent = `Saved schedules for cards no longer in the deck: ${n}.`;\n    element<HTMLButtonElement>('forget-orphans').disabled = loadedText !== null && deckText.value !== loadedText;\n  }\n\n  function forgetOrphans(): void {\n    if (loadedText !== null && deckText.value !== loadedText) return;\n    const n = orphanedIds(cards, states).length;\n    if (cards.length === 0 || n === 0) return;\n    if (!confirm(`Forget ${n} saved schedule(s) for cards no longer in the deck? This cannot be undone.`)) return;\n    states = withoutOrphans(cards, states);\n    saveStates(states);\n    renderSummary();\n    deckText.focus();\n  }\n''',1)\ns=s.replace(\"(button && !button.disabled ? button : cardFilter).focus();\",\"if (button && !button.disabled) button.focus();\\n    else (cardList.hidden ? deckText : cardFilter).focus();\",1)\ns=s.replace(\"(target && !target.disabled ? target : cardFilter).focus();\",\"if (target && !target.disabled) target.focus();\\n    else (cardList.hidden ? deckText : cardFilter).focus();\",1)\ns=s.replace(\"  cardFilter.addEventListener('input', renderCardList);\",\"  cardFilter.addEventListener('input', renderCardList);\\n  element('forget-orphans').addEventListener('click', forgetOrphans);\",1)\nopen(p,'w').write(s)\np='README.md'\ns=open(p).read()\ns=s.replace(\"ignoring case and accents.\\n\",\"ignoring case and accents.\\n\\nWhen the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back.\\n\",1)\nopen(p,'w').write(s)\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16/edit.py (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "python3 edit.py && rm edit.py && git diff --stat 2>/dev/null; grep -n \"orphan\\|cardList.hidden\" src/app.ts | head -20; grep -n \"cardList.hidden\\|cardList.open\" src/app.ts | head"}
+
+[tool_result] 15:import { orphanedIds, withoutOrphans } from './orphans';
+124:    const box = element('orphans');
+125:    const n = orphanedIds(cards, states).length;
+131:    element('orphans-text').textContent = `Saved schedules for cards no longer in the deck: ${n}.`;
+132:    element<HTMLButtonElement>('forget-orphans').disabled = loadedText !== null && deckText.value !== loadedText;
+137:    const n = orphanedIds(cards, states).length;
+164:    cardList.hidden = cards.length === 0;
+216:    else (cardList.hidden ? deckText : cardFilter).focus();
+292:    else (cardList.hidden ? deckText : cardFilter).focus();
+507:  element('forget-orphans').addEventListener('click', forgetOrphans);
+164:    cardList.hidden = cards.length === 0;
+216:    else (cardList.hidden ? deckText : cardFilter).focus();
+292:    else (cardList.hidden ? deckText : cardFilter).focus();
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > tests/orphans.test.ts <<'EOF'\nimport { describe, expect, it } from 'vitest';\nimport { parseDeck } from '../src/parser';\nimport { orphanedIds, withoutOrphans } from '../src/orphans';\nimport type { States } from '../src/scheduler';\n\nconst cards = parseDeck('A :: B\\nC :: D').cards;\nconst st = (due: string) => ({ repetitions: 1, easiness: 2.5, interval: 1, due });\n\ndescribe('orphans', () => {\n  it('handles no states', () => {\n    const s: States = {};\n    expect(orphanedIds(cards, s)).toEqual([]);\n    expect(withoutOrphans(cards, s)).toBe(s);\n  });\n\n  it('finds and drops foreign ids', () => {\n    const s: States = { x1: st('2030-01-01'), [cards[0].id]: st('2030-01-02'), [cards[1].id]: st('2030-01-03'), x2: st('2030-01-04') };\n    expect(orphanedIds(cards, s)).toEqual(['x1', 'x2']);\n    expect(withoutOrphans(cards, s)).toEqual({ [cards[0].id]: s[cards[0].id], [cards[1].id]: s[cards[1].id] });\n  });\n\n  it('returns the same object when all belong to the deck', () => {\n    const s: States = { [cards[0].id]: st('2030-01-02') };\n    expect(withoutOrphans(cards, s)).toBe(s);\n  });\n\n  it('does not mutate', () => {\n    const s: States = { x1: st('2030-01-01'), [cards[0].id]: st('2030-01-02') };\n    const before = JSON.stringify(s);\n    orphanedIds(cards, s);\n    withoutOrphans(cards, s);\n    expect(JSON.stringify(s)).toBe(before);\n  });\n});\nEOF\ncat >> tests/ui.test.ts <<'EOF'\n\ndescribe('orphans', () => {\n  const confirmStub = vi.fn();\n  const answer = (v: boolean) => {\n    confirmStub.mockReset();\n    confirmStub.mockReturnValue(v);\n    vi.stubGlobal('confirm', confirmStub);\n  };\n  const area = () => $('deck-text') as HTMLTextAreaElement;\n  const hidden = () => ($('orphans') as HTMLElement).hidden;\n  const text = 'Saved schedules for cards no longer in the deck: ';\n  afterEach(() => {\n    vi.unstubAllGlobals();\n  });\n  const setup = async () => {\n    const { parseDeck } = await import('../src/parser');\n    const { SAMPLE_DECK } = await import('../src/sample');\n    const cards = parseDeck(SAMPLE_DECK).cards;\n    const s = { repetitions: 2, easiness: 2.5, interval: 6, due: addDays(todayString(new Date()), 3) };\n    const states = { [cards[0].id]: s, 'gone-1': s, 'gone-2': s };\n    localStorage.setItem('fc.deckText', SAMPLE_DECK);\n    localStorage.setItem('fc.states', JSON.stringify(states));\n    await boot();\n    return { cards, s, states };\n  };\n\n  it('is hidden without orphans', async () => {\n    await boot();\n    expect(hidden()).toBe(true);\n  });\n\n  it('shows the count', async () => {\n    await setup();\n    expect(hidden()).toBe(false);\n    expect($('orphans-text').textContent).toBe(`${text}2.`);\n  });\n\n  it('forgets after confirm', async () => {\n    const { cards, s } = await setup();\n    answer(true);\n    click('forget-orphans');\n    expect(confirmStub).toHaveBeenCalledWith(\n      'Forget 2 saved schedule(s) for cards no longer in the deck? This cannot be undone.',\n    );\n    expect(JSON.parse(localStorage.getItem('fc.states')!)).toEqual({ [cards[0].id]: s });\n    expect(hidden()).toBe(true);\n    expect(document.activeElement).toBe($('deck-text'));\n  });\n\n  it('keeps everything when declined', async () => {\n    const { states } = await setup();\n    answer(false);\n    click('forget-orphans');\n    expect(JSON.parse(localStorage.getItem('fc.states')!)).toEqual(states);\n    expect(hidden()).toBe(false);\n  });\n\n  it('is disabled for a dirty deck and ignores unsaved text', async () => {\n    await setup();\n    area().value += '\\nX :: Y';\n    area().dispatchEvent(new Event('input'));\n    expect(($('forget-orphans') as HTMLButtonElement).disabled).toBe(true);\n    expect($('orphans-text').textContent).toBe(`${text}2.`);\n  });\n\n  it('appears after editing a line and loading', async () => {\n    await boot();\n    click('load');\n    click('start');\n    for (let i = 0; i < 10; i++) {\n      key(' ');\n      key('3');\n    }\n
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16/tests/orphans.test.ts", "content": "import { describe, expect, it } from 'vitest';\nimport { parseDeck } from '../src/parser';\nimport { orphanedIds, withoutOrphans } from '../src/orphans';\nimport type { States } from '../src/scheduler';\n\nconst cards = parseDeck('A :: B\\nC :: D').cards;\nconst st = (due: string) => ({ repetitions: 1, easiness: 2.5, interval: 1, due });\n\ndescribe('orphans', () => {\n  it('handles no states', () => {\n    const s: States = {};\n    expect(orphanedIds(cards, s)).toEqual([]);\n    expect(withoutOrphans(cards, s)).toBe(s);\n  });\n\n  it('finds and drops foreign ids', () => {\n    const s: States = {\n      x1: st('2030-01-01'),\n      [cards[0].id]: st('2030-01-02'),\n      [cards[1].id]: st('2030-01-03'),\n      x2: st('2030-01-04'),\n    };\n    expect(orphanedIds(cards, s)).toEqual(['x1', 'x2']);\n    expect(withoutOrphans(cards, s)).toEqual({\n      [cards[0].id]: s[cards[0].id],\n      [cards[1].id]: s[cards[1].id],\n    });\n  });\n\n  it('returns the same object when all belong to the deck', () => {\n    const s: States = { [cards[0].id]: st('2030-01-02') };\n    expect(withoutOrphans(cards, s)).toBe(s);\n  });\n\n  it('does not mutate', () => {\n    const s: States = { x1: st('2030-01-01'), [cards[0].id]: st('2030-01-02') };\n    const before = JSON.stringify(s);\n    orphanedIds(cards, s);\n    withoutOrphans(cards, s);\n    expect(JSON.stringify(s)).toBe(before);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16/tests/orphans.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16/tests/ui-orphans.part", "content": "\ndescribe('orphans', () => {\n  const confirmStub = vi.fn();\n  const answer = (v: boolean) => {\n    confirmStub.mockReset();\n    confirmStub.mockReturnValue(v);\n    vi.stubGlobal('confirm', confirmStub);\n  };\n  const area = () => $('deck-text') as HTMLTextAreaElement;\n  const hidden = () => ($('orphans') as HTMLElement).hidden;\n  const text = 'Saved schedules for cards no longer in the deck: ';\n  afterEach(() => {\n    vi.unstubAllGlobals();\n  });\n  const setup = async () => {\n    const { parseDeck } = await import('../src/parser');\n    const { SAMPLE_DECK } = await import('../src/sample');\n    const cards = parseDeck(SAMPLE_DECK).cards;\n    const s = { repetitions: 2, easiness: 2.5, interval: 6, due: addDays(todayString(new Date()), 3) };\n    const states = { [cards[0].id]: s, 'gone-1': s, 'gone-2': s };\n    localStorage.setItem('fc.deckText', SAMPLE_DECK);\n    localStorage.setItem('fc.states', JSON.stringify(states));\n    await boot();\n    return { cards, s, states };\n  };\n\n  it('is hidden without orphans', async () => {\n    await boot();\n    expect(hidden()).toBe(true);\n  });\n\n  it('shows the count', async () => {\n    await setup();\n    expect(hidden()).toBe(false);\n    expect($('orphans-text').textContent).toBe(`${text}2.`);\n  });\n\n  it('forgets after confirm', async () => {\n    const { cards, s } = await setup();\n    answer(true);\n    click('forget-orphans');\n    expect(confirmStub).toHaveBeenCalledWith(\n      'Forget 2 saved schedule(s) for cards no longer in the deck? This cannot be undone.',\n    );\n    expect(JSON.parse(localStorage.getItem('fc.states')!)).toEqual({ [cards[0].id]: s });\n    expect(hidden()).toBe(true);\n    expect(document.activeElement).toBe($('deck-text'));\n  });\n\n  it('keeps everything when declined', async () => {\n    const { states } = await setup();\n    answer(false);\n    click('forget-orphans');\n    expect(JSON.parse(localStorage.getItem('fc.states')!)).toEqual(states);\n    expect(hidden()).toBe(false);\n  });\n\n  it('is disabled for a dirty deck and ignores unsaved text', async () => {\n    await setup();\n    area().value += '\\nX :: Y';\n    area().dispatchEvent(new Event('input'));\n    expect(($('forget-orphans') as HTMLButtonElement).disabled).toBe(true);\n    expect($('orphans-text').textContent).toBe(`${text}2.`);\n  });\n\n  it('appears after editing a line and loading', async () => {\n    await boot();\n    click('load');\n    click('start');\n    for (let i = 0; i < 10; i++) {\n      key(' ');\n      key('3');\n    }\n    click('done');\n    area().value = area().value.replace('France :: Paris', 'France :: Paris!');\n    area().dispatchEvent(new Event('input'));\n    click('load');\n    expect($('orphans-text').textContent).toBe(`${text}1.`);\n  });\n\n  it('focuses the textarea after deleting the last card', async () => {\n    localStorage.setItem('fc.deckText', 'A :: B');\n    await boot();\n    answer(true);\n    ($('card-rows').querySelector('button.row-edit') as HTMLButtonElement).click();\n    click('list-edit-delete');\n    expect(document.activeElement).toBe($('deck-text'));\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16/tests/ui-orphans.part (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "cat tests/ui-orphans.part >> tests/ui.test.ts && rm tests/ui-orphans.part; npm test 2>&1 | tail -25; npm run build 2>&1 | tail -5"}
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+sh: vitest: command not found
+
+> telefone-sem-fio@0.1.0 build
+> tsc --noEmit && vite build
+
+sh: tsc: command not found
+
+[tool_use Bash] {"command": "npm install 2>&1 | tail -3; npm test 2>&1 | tail -25; npm run build 2>&1 | tail -5"}
+
+[tool_result]   run `npm fund` for details
+
+found 0 vulnerabilities
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-16
+
+
+ Test Files  11 passed (11)
+      Tests  178 passed (178)
+   Start at  08:31:03
+   Duration  644ms (tests 35%, environment 31%, transform 23%, import 8%, worker 2%)
+
+dist/index.html                  5.01 kB │ gzip: 1.33 kB
+dist/assets/index-XGPU8VpD.css   1.89 kB │ gzip: 0.78 kB
+dist/assets/index-gXwUkogD.js   16.79 kB │ gzip: 6.42 kB
+
+✓ built in 174ms
+
+[assistant] Tests and build pass (178 tests). Now I'll write the handoff and diary files.
+
+[tool_use Bash] {"command": "cat > DEVIATIONS.md <<'EOF'\nOne small deviation:\n\n- **Focus fallback in the delete handler too.** The spec asked for the fix only in `focusListRow`. Deleting the last card actually goes through a separate fallback at the end of `deleteListCard()` (`... : cardFilter).focus()`), so test 11 would not pass with only `focusListRow` changed. I applied the same rule there: if the Cards list is hidden, focus `#deck-text`. No other behaviour changed.\n\nNo CSS changes. `dist/` and `node_modules/` were generated by running the build and install.\n\n— Erin, Implementer, Day 16\nEOF\nmkdir -p _diary\ncat > _diary/en.md <<'EOF'\n## What I received\nA clear spec: make orphaned schedules (states whose card id no longer exists in the deck) visible and removable, and fix a focus bug when the last card is deleted from the Cards list.\n\n## What I did\nAdded the pure `src/orphans.ts` (`orphanedIds`, `withoutOrphans`), an `#orphans` block in `index.html`, and `renderOrphans()`/`forgetOrphans()` in `app.ts`. Removal requires a confirm, is disabled while the deck is dirty, and moves focus to the textarea. Added 11 tests (178 total). README updated. `npm test` and `npm run build` both pass.\n\n## Where I deviated and why\nThe spec said to fix focus in `focusListRow` only, but deleting the last card uses a second fallback in `deleteListCard()`. I fixed both with the same rule. Otherwise none.\n\n## My score for the spec I received (1–5) and why\n4. Precise, with exact strings and tests listed. It missed the second focus fallback site, which a quick grep for `cardFilter).focus` would have shown.\nEOF\ncat > _diary/pt.md <<'EOF'\n## O que recebi\nUma spec clara: tornar visíveis e removíveis os agendamentos órfãos (estados cujo id de cartão não existe mais no baralho) e corrigir um bug de foco ao apagar o último cartão da lista Cards.\n\n## O que fiz\nCriei `src/orphans.ts` (puro: `orphanedIds`, `withoutOrphans`), um bloco `#orphans` no `index.html` e `renderOrphans()`/`forgetOrphans()` no `app.ts`. A remoção exige confirmação, fica desabilitada com o baralho modificado e leva o foco ao textarea. Adicionei 11 testes (178 no total). README atualizado. `npm test` e `npm run build` passam.\n\n## Onde me desviei e por quê\nA spec pedia corrigir o foco só em `focusListRow`, mas apagar o último cartão passa por outro fallback em `deleteListCard()`. Corrigi os dois com a mesma regra. Fora isso, nada.\n\n## Minha nota para a spec recebida (1–5) e por quê\n4. Precisa, com textos exatos e testes listados. Deixou passar o segundo ponto de foco, que um grep por `cardFilter).focus` teria revelado.\nEOF\necho 4 > _diary/score.txt"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] The Day 16 spec is implemented. `npm test` passes with 178 tests, up from 167, and `npm run build` succeeds. I couldn't run the app in a browser here, so the UI behaviour is checked only by the jsdom tests.
+
+- **Orphaned schedules:** the deck view now shows how many saved schedules belong to cards no longer in the deck, with a **Forget them** button. The button asks for confirmation, is disabled while the textarea has unsaved changes, and moves focus to the textarea afterwards. The block is hidden when no cards are loaded or there are no orphans.
+- **New code:** the pure helpers `orphanedIds` and `withoutOrphans` are in `src/orphans.ts`. The block's markup is in `index.html`, the behaviour in `src/app.ts`, and the README describes it.
+- **Tests:** I added 4 unit tests in `tests/orphans.test.ts` and 7 UI tests. One of the UI tests covers the focus fix.
+- **Deviation:** the spec asked for the focus fix only in `focusListRow`. Deleting the last card goes through a second fallback at the end of `deleteListCard()`. I applied the same rule to both, so focus goes to `#deck-text` when the Cards list is hidden. It's recorded in `DEVIATIONS.md`.
+- **Setup:** `node_modules/` wasn't installed, so I ran `npm install` before the tests would run. Building also generated `dist/`.
+
+The diary files and the spec score (4) are written.
+
+=== session end · success · turns 15
+The Day 16 spec is implemented. `npm test` passes with 178 tests, up from 167, and `npm run build` succeeds. I couldn't run the app in a browser here, so the UI behaviour is checked only by the jsdom tests.
+
+- **Orphaned schedules:** the deck view now shows how many saved schedules belong to cards no longer in the deck, with a **Forget them** button. The button asks for confirmation, is disabled while the textarea has unsaved changes, and moves focus to the textarea afterwards. The block is hidden when no cards are loaded or there are no orphans.
+- **New code:** the pure helpers `orphanedIds` and `withoutOrphans` are in `src/orphans.ts`. The block's markup is in `index.html`, the behaviour in `src/app.ts`, and the README describes it.
+- **Tests:** I added 4 unit tests in `tests/orphans.test.ts` and 7 UI tests. One of the UI tests covers the focus fix.
+- **Deviation:** the spec asked for the focus fix only in `focusListRow`. Deleting the last card goes through a second fallback at the end of `deleteListCard()`. I applied the same rule to both, so focus goes to `#deck-text` when the Cards list is hidden. It's recorded in `DEVIATIONS.md`.
+- **Setup:** `node_modules/` wasn't installed, so I ran `npm install` before the tests would run. Building also generated `dist/`.
+
+The diary files and the spec score (4) are written.
