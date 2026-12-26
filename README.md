@@ -15,6 +15,8 @@ Press **Load** to read the deck, then **Start review**. During a review, `Space`
 
 The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes. The editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. A **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents.
 
+When the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back.
+
 Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups.
 
 ## Test and build

@@ -2,110 +2,120 @@
 
 ## Day
 
-Spec for Day 16 of 30.
+Spec for Day 17 of 30.
 
 ## Goal
 
-Let the learner **see and forget schedules that no longer belong to any card**, and fix the one known focus bug left over from Day 14.
+Show the learner **how much they have studied**: how many grades they gave today, and how many days in a row they have studied (a streak).
 
-When a line is edited in the textarea (not through **Edit**) and loaded, the old card's id disappears from the deck but its schedule stays in `fc.states` forever. Nothing shows it, nothing removes it, and every backup carries it. This has been listed under "Out of scope" for two days in a row; the summary, the Cards list and the forecast all already ignore these entries, so the only thing missing is to make them visible and removable. Kept entries are not useless (restoring the old line text brings the schedule back), so removal must be an explicit, confirmed action, never automatic.
-
-The focus bug: deleting the deck's very last card from the Cards list focuses `#card-filter`, which is inside the now-hidden Cards list, so focus is lost.
+Right now the app only knows the future (what is due, the forecast). It remembers nothing about the past. A session's tally is shown on the complete screen and then thrown away. Seeing "Reviewed today: 23. Streak: 4 days." is a small, honest reason to come back tomorrow, and it is something any spaced-repetition learner expects. To support it, the app starts keeping one small record: a count of grades per calendar day.
 
 ## Context
 
-State at the end of Day 15 (implemented by Darryl):
+State at the end of Day 16 (implemented by Erin):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (167 tests, 10 files) and `npm run build` pass. I ran both.
-- `src/scheduler.ts`: `States = Record<string, CardState>`. `src/storage.ts`: `loadStates()`, `saveStates(states)` (key `fc.states`).
-- `src/app.ts`, inside `init()`: `cards` (the loaded deck), `states`, `loadedText`; "dirty" means `loadedText !== null && deckText.value !== loadedText`. `renderSummary()` writes `#summary`, then calls `renderForecast()` and `renderCardList()`; it runs after `loadDeck`, after returning to the deck (only if `cards.length > 0`), after the new-cards-per-day setting changes, and on textarea `input`. There is a `plural(n, word)` helper.
-- `deleteListCard()` (Cards list editor) and the backup import already use `confirm(...)`. `focusListRow(id)` falls back to `cardFilter` when the row's Edit button is missing or disabled.
-- `index.html` deck view, in order: textarea, action rows, `#summary`, `#errors`, `section#forecast`, `details#card-list`.
-- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The `card list delete` block shows how to stub `confirm` (`answer(true|false)`) and open the first row's editor (`open()`).
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (178 tests, 11 files) and `npm run build` pass. I ran both.
+- `src/scheduler.ts` exports `addDays(day, n)` and `daysBetween(a, b)` on `YYYY-MM-DD` strings; `src/app.ts` uses `todayString(new Date())` for "today".
+- `src/storage.ts` guards every `localStorage` access with `read()`/`write()` and has a `parseObject(raw)` helper and an `isCount(value)` check. Existing keys: `fc.deckText`, `fc.states`, `fc.daily` (`{ day, newSeen }`, today's new-card counter), `fc.settings`.
+- `src/app.ts`, inside `init()`:
+  - `grade(value)` pushes a snapshot `{ session, states, newSeen, grade }` onto `history`, then saves the new states. `undo()` pops a snapshot and restores `states` and `newSeen` from it.
+  - `renderSummary()` writes `#summary`, then calls `renderForecast()`, `renderOrphans()` and `renderCardList()`. `renderCard()` fills the complete screen (`#session-summary`, `#next-review`) when the session ends.
+  - `plural(n, word)` helper exists.
+- `index.html` deck view, in order: textarea, three `.actions` rows, `#summary`, `#errors`, `section#forecast`, `div#orphans`, `details#card-list`.
+- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The forecast tests show how to review all 10 sample cards (`click('load'); click('start');` then `key(' '); key('3');` ten times, then `click('done')`).
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure functions (new file `src/orphans.ts`)
+### 1. Pure functions (new file `src/activity.ts`)
 
 ```ts
-import type { Card } from './parser';
-import type { States } from './scheduler';
+/** Grades given per calendar day, keyed by `YYYY-MM-DD`. Days with no grades are absent. */
+export type Activity = Record<string, number>;
 
-/** Ids that have a state but are not the id of any card in `cards`, in `Object.keys(states)` order. Pure. */
-export function orphanedIds(cards: Card[], states: States): string[]
+/** A copy of `activity` with `day`'s count increased by 1. Pure. */
+export function addGrade(activity: Activity, day: string): Activity
 
-/** A copy of `states` without the orphaned ids. Returns the same object when there are none. Pure. */
-export function withoutOrphans(cards: Card[], states: States): States
+/** Days in a row with at least one grade, ending today; if today has none, ending yesterday. 0 if neither has any. Pure. */
+export function streak(activity: Activity, today: string): number
 ```
 
-- Neither function mutates its input. No DOM, no storage, no `Date`.
-- Do not change `scheduler.ts`, `storage.ts` or `backup.ts`.
+- `streak` example: grades on 2026-12-24, 12-25 and 12-26 → `streak(a, '2026-12-26')` is 3, `streak(a, '2026-12-27')` is 3 (today has none yet, the run ending yesterday counts), `streak(a, '2026-12-28')` is 0.
+- A day with count 0 (should not happen, but may come from storage) breaks the streak like a missing day.
+- Use `addDays` from `scheduler.ts`. No DOM, no storage, no `Date`. Neither function mutates its input.
 
-### 2. Markup (`index.html`)
+### 2. Storage (`src/storage.ts`)
 
-Between `section#forecast` and `details#card-list`, add:
+Add, using the existing `read`/`write`/`parseObject`/`isCount` helpers:
+
+```ts
+/** Missing or corrupt data gives {}; entries whose key is not YYYY-MM-DD or whose value is not a positive integer are skipped. */
+export function loadActivity(): Activity
+export function saveActivity(activity: Activity): void
+```
+
+- New key: `fc.activity`, stored as the plain JSON object (for example `{"2026-12-26":12}`).
+- Do not change any existing function or key.
+
+### 3. Markup (`index.html`)
+
+Directly after `#summary` (before `#errors`), add:
 
 ```html
-<div id="orphans" class="actions" hidden>
-  <p id="orphans-text"></p>
-  <button type="button" id="forget-orphans">Forget them</button>
-</div>
+<p id="activity" hidden></p>
 ```
 
 Nothing else in the markup changes.
 
-### 3. Behaviour (`src/app.ts`)
+### 4. Behaviour (`src/app.ts`)
 
-Add `renderOrphans()` and call it from `renderSummary()` (next to `renderForecast()`).
-
-- `n = orphanedIds(cards, states).length`.
-- `#orphans` is hidden when `cards.length === 0` or `n === 0`. (With no loaded cards every state would count as orphaned; we do not offer to wipe them in that case.)
-- Otherwise it is shown, `#orphans-text` reads `` `Saved schedules for cards no longer in the deck: ${n}.` `` (`textContent` only), and `#forget-orphans` is disabled while the deck is dirty.
-- Clicking `#forget-orphans`:
-  1. If dirty, do nothing (the button is disabled anyway).
-  2. `confirm(`Forget ${n} saved schedule(s) for cards no longer in the deck? This cannot be undone.`)` — exact text, with the current `n`. If declined, change nothing.
-  3. `states = withoutOrphans(cards, states)`, `saveStates(states)`, `renderSummary()`.
-  4. Move focus to `#deck-text` (the block it was in is now hidden).
-- It uses the loaded deck (`cards`), not unsaved textarea text.
-
-### 4. Focus fix (`src/app.ts`)
-
-In `focusListRow`, when the fallback would be `cardFilter` but the Cards list (`details#card-list`) is hidden, focus `#deck-text` instead. No other change to the Cards list.
+- Load `activity` with `loadActivity()` at startup, next to `states`.
+- In `grade(value)`, only when the grade was actually applied (after the existing `result.session === session` early return): add `activity` to the snapshot pushed onto `history`, then `activity = addGrade(activity, day)` and `saveActivity(activity)`. Every applied grade counts, including a second grade of a card that came back after "Again".
+- In `undo()`, restore `activity` from the snapshot and `saveActivity(activity)`.
+- New `renderActivity()`, called from `renderSummary()` (next to `renderForecast()`):
+  - `today = todayString(new Date())`, `n = activity[today] ?? 0`, `s = streak(activity, today)`.
+  - If `n === 0 && s === 0`: `#activity` is hidden.
+  - Otherwise shown, `textContent` = `` `Reviewed today: ${n}.` `` followed by `` ` Streak: ${plural(s, 'day')}.` `` when `s >= 2`. Examples: `Reviewed today: 11.` · `Reviewed today: 11. Streak: 3 days.` · `Reviewed today: 0. Streak: 4 days.` (studied the last four days, not yet today).
+  - `#activity` is shown even when the deck is empty, as long as the rule above says so. (It describes the learner, not the deck.)
+- At startup, `renderSummary()` only runs when a saved deck exists, and `showDeckView()` only calls it when `cards.length > 0`. So also call `renderActivity()` directly: once at the end of `init()` (after the saved deck is loaded or not), and in `showDeckView()` regardless of `cards.length`. Do **not** make `renderSummary()` run in new situations: that would change what `#summary` says in existing cases.
+- Importing a backup does not change `activity`. Exporting does not include it.
+- The complete screen does not change.
 
 ### 5. CSS
 
-No changes needed. If you add any, only for `#orphans`, and say so in `DEVIATIONS.md`.
+None needed. If you add any, only for `#activity`, and say so in `DEVIATIONS.md`.
 
 ### 6. Tests
 
 Existing tests keep their expected values.
 
-New file `tests/orphans.test.ts`:
+New file `tests/activity.test.ts`:
 
-1. No states: `orphanedIds` is `[]`, `withoutOrphans` returns the same object (`toBe`).
-2. States for two deck cards and two ids not in the deck: `orphanedIds` returns exactly the two foreign ids, in insertion order; `withoutOrphans` returns only the two deck entries, with equal values.
-3. All states belong to deck cards: `withoutOrphans` returns the same object.
-4. Neither function mutates `states` (JSON snapshot before/after).
+1. `addGrade({}, d)` gives `{ [d]: 1 }`; adding again gives 2; the input object is unchanged.
+2. `streak` with the three-day example above: 3, 3 and 0 for the three "today" values.
+3. `streak({}, today)` is 0; a single grade today gives 1; a single grade yesterday gives 1.
+4. A gap breaks the run: grades on days -3, -2 and 0 (relative to today) give 1.
+5. A stored 0 breaks the run like a missing day.
 
-New tests in `tests/ui.test.ts` (a new `describe('orphans', …)` block). Set up with `localStorage` before `boot()`, as the forecast tests do: `fc.deckText` = the sample deck, `fc.states` = one state for a sample card plus states under two ids that are not in the deck (e.g. `'gone-1'`, `'gone-2'`).
+Storage tests (in `tests/storage.test.ts`):
 
-5. Fresh sample deck with no states: `#orphans` is hidden.
-6. With the setup above: `#orphans` is visible and `#orphans-text` reads `Saved schedules for cards no longer in the deck: 2.`
-7. Confirm accepted: `confirm` was called with `Forget 2 saved schedule(s) for cards no longer in the deck? This cannot be undone.`; afterwards the saved `fc.states` has exactly the one sample-card entry (unchanged value), `#orphans` is hidden, and `document.activeElement` is `#deck-text`.
-8. Confirm declined: saved `fc.states` is unchanged and `#orphans` is still visible.
-9. Dirty deck: after appending `\nX :: Y` to the textarea and dispatching `input`, `#forget-orphans` is disabled and the text still says `2` (unsaved text is ignored).
-10. Editing a line in the textarea and pressing **Load** creates an orphan: start from the sample deck with all 10 cards reviewed once (as in the forecast tests), change `France :: Paris` to `France :: Paris!` in the textarea, `input`, `click('load')`; `#orphans-text` reads `... deck: 1.`
+6. `saveActivity` then `loadActivity` round-trips.
+7. Corrupt JSON, an array, or a non-object gives `{}`; entries like `{"bad-key": 3, "2026-12-26": -1, "2026-12-25": 1.5, "2026-12-24": 2}` load as `{"2026-12-24": 2}`.
 
-New test in the existing `card list delete` block:
+UI tests (new `describe('activity', …)` block in `tests/ui.test.ts`):
 
-11. With `fc.deckText` = `A :: B` (one card), open its editor, accept the confirm and delete: `document.activeElement` is `#deck-text`.
+8. Fresh boot with nothing stored: `#activity` is hidden.
+9. After reviewing all 10 sample cards with Good and returning to the deck: `#activity` reads `Reviewed today: 10.` and `fc.activity` holds `{ [today]: 10 }`.
+10. Grading one card, then pressing Undo: saved `fc.activity` goes back to what it was before the grade (absent today → no entry for today, or `{}`).
+11. An "Again" counts: start a review, grade the first card `1`, then grade every remaining card (including the requeued one) `3` until complete; return to deck: the count is 11.
+12. Streak: with `fc.activity` set before `boot()` to one grade on each of the previous three days (use `addDays(today, -1)`, `-2`, `-3`) and the sample deck: `#activity` reads `Reviewed today: 0. Streak: 3 days.`; after grading one card and returning to the deck it reads `Reviewed today: 1. Streak: 4 days.`
+13. Importing a valid backup (as the existing import tests do) leaves saved `fc.activity` unchanged.
 
 All tests must pass with `npm test`.
 
 ### 7. README.md
 
-In the paragraph about the **Cards** list (or right after it), add: when the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back. Describe only what exists. Keep the links at the bottom.
+Add one or two sentences where the summary and forecast are described: the deck view shows how many grades you gave today and, from two days on, how many days in a row you have studied; Undo takes a grade back from the count too. In the **Backup** section, add that this activity record, like the new-cards setting, is kept in the browser and not included in backups. Describe only what exists. Keep the links at the bottom.
 
 ### 8. DEVIATIONS.md
 
@@ -113,34 +123,29 @@ As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 167 tests; no existing expected values changed.
+1. `npm test` passes with more than 178 tests; no existing expected values changed.
 2. `npm run build` succeeds with no TypeScript errors.
-3. With orphaned schedules and a loaded non-empty deck, the deck view shows their count; **Forget them** removes exactly those entries from `fc.states` after confirmation and leaves every other state unchanged.
-4. Nothing is removed without a confirmed click; declining changes nothing; with no loaded cards the block is hidden.
-5. The button is disabled while the textarea has unsaved changes.
-6. After deleting the last card from the Cards list, and after forgetting orphans, focus is on `#deck-text`.
-7. No text is inserted with `innerHTML`.
-8. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts`, `src/storage.ts`, `src/overview.ts`, `src/edit.ts` and `src/forecast.ts` are unchanged. `src/orphans.ts` is pure.
-9. Ids, `CardState`, storage keys, the backup format, scheduling and `package.json` dependencies are unchanged.
+3. Every applied grade increases today's count in `fc.activity` by one; Undo restores the previous value.
+4. `#activity` shows today's count and, for runs of 2+ days, the streak, with the exact texts above; it is hidden when there is neither.
+5. `#summary` text, the complete screen, the backup format and import/export behaviour are unchanged.
+6. No text is inserted with `innerHTML`.
+7. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts`, `src/overview.ts`, `src/edit.ts`, `src/forecast.ts` and `src/orphans.ts` are unchanged. `src/activity.ts` is pure.
+8. Ids, `CardState`, existing storage keys, scheduling and `package.json` dependencies are unchanged.
 
 ## Out of scope
 
-- Removing orphaned states automatically (on Load, on import, on export or anywhere else).
-- Listing the orphaned entries individually, or reattaching them to other cards.
-- Warning before **Load** that a textarea edit will orphan a schedule.
-- Including or excluding orphans in backups differently from today (export still writes whatever `states` holds).
-- Undo for **Forget them**.
-- Any other change to the Cards list, its editor, the filter, the forecast, the review screen or the keyboard handler.
+- Per-grade breakdowns (Again/Hard/Good/Easy) over time, retention rates, charts, calendars or heatmaps.
+- Daily goals, reminders, notifications.
+- Including activity in backups or changing the backup format.
+- Pruning old activity entries.
+- Any change to the review screen, the complete screen, the Cards list, the forecast, the orphans block or the keyboard handler.
 
 ## Response to deviations
 
-Darryl wrote "None." I agree. I read `src/forecast.ts`, `renderForecast()` in `src/app.ts`, the markup, the CSS, `tests/forecast.test.ts` and the new `forecast` block in `tests/ui.test.ts`, and ran `npm test` (167 tests, 11 new) and `npm run build`; both pass.
+Erin made one deviation: the fallback focus fix was applied in `deleteListCard()` as well as in `focusListRow()`. **I agree.** My predecessor's spec named only `focusListRow`, but the delete handler has its own `(… : cardFilter).focus()` fallback at its end, and that is the path the last-card deletion actually takes. Without the second change, test 11 could not have passed. The same one-line rule (`cardList.hidden ? deckText : cardFilter`) is used in both places, which is consistent.
 
-- `forecastDue` builds exactly `length` days with `addDays`, puts `due <= today` in index 0, uses a day → index map for the rest and counts everything else in `later`. It skips new cards and never touches orphaned ids because it iterates over `cards`. Pure, as asked.
-- `renderForecast()` hides the block for an empty deck or zero total, uses `replaceChildren` and `textContent` only, and is called from `renderSummary()`.
-- All 11 requested tests are there, and the Day 14 test now checks that France's id is gone, which closes the gap I noted yesterday.
-- The CSS stayed within the optional part of the spec (only `#forecast-title` and `#forecast-days`).
+What I checked: `src/orphans.ts` is pure and returns the same object when nothing is orphaned; `renderOrphans()` hides the block for an empty deck or zero orphans and disables the button when dirty; `forgetOrphans()` re-checks dirtiness and the count before asking, uses the exact confirm text, saves, re-renders and focuses `#deck-text`. All 11 requested tests exist; `npm test` (178) and `npm run build` pass.
 
-Nitpick, not a deviation: `renderForecast()` looks its elements up with `document.getElementById` on every call instead of the `element()` helper used for every other element at the top of `init()`. It works; leave it alone today.
+Nitpicks, not deviations, leave them alone: test 11 lives in the new `orphans` block instead of the `card list delete` block the spec named; and `renderOrphans()` repeats the dirty check inline instead of sharing it with `renderSummary()`.
 
-— Ted, Architect, Day 15
+— Leslie, Architect, Day 16

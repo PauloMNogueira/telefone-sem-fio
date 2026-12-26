@@ -12,6 +12,7 @@ import {
   saveStates,
 } from './storage';
 import { describeCards, matchesFilter } from './overview';
+import { orphanedIds, withoutOrphans } from './orphans';
 import { forecastDue, forecastLabel } from './forecast';
 import { formatNextReview, nextReview, selectToday } from './today';
 import { createBackup, parseBackup } from './backup';
@@ -115,7 +116,31 @@ export function init(): () => void {
       `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
     startButton.disabled = due === 0 || dirty;
     renderForecast();
+    renderOrphans();
     renderCardList();
+  }
+
+  function renderOrphans(): void {
+    const box = element('orphans');
+    const n = orphanedIds(cards, states).length;
+    if (cards.length === 0 || n === 0) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    element('orphans-text').textContent = `Saved schedules for cards no longer in the deck: ${n}.`;
+    element<HTMLButtonElement>('forget-orphans').disabled = loadedText !== null && deckText.value !== loadedText;
+  }
+
+  function forgetOrphans(): void {
+    if (loadedText !== null && deckText.value !== loadedText) return;
+    const n = orphanedIds(cards, states).length;
+    if (cards.length === 0 || n === 0) return;
+    if (!confirm(`Forget ${n} saved schedule(s) for cards no longer in the deck? This cannot be undone.`)) return;
+    states = withoutOrphans(cards, states);
+    saveStates(states);
+    renderSummary();
+    deckText.focus();
   }
 
   function renderForecast(): void {
@@ -187,7 +212,8 @@ export function init(): () => void {
   function focusListRow(id: string): void {
     const tr = Array.from(cardRows.querySelectorAll<HTMLElement>('tr')).find((r) => r.dataset.id === id);
     const button = tr?.querySelector<HTMLButtonElement>('button.row-edit');
-    (button && !button.disabled ? button : cardFilter).focus();
+    if (button && !button.disabled) button.focus();
+    else (cardList.hidden ? deckText : cardFilter).focus();
   }
 
   function cancelListEditor(): void {
@@ -262,7 +288,8 @@ export function init(): () => void {
     loadDeck(result.text);
     const buttons = Array.from(cardRows.querySelectorAll<HTMLButtonElement>('button.row-edit'));
     const target = buttons[Math.max(index, 0)] ?? buttons[buttons.length - 1];
-    (target && !target.disabled ? target : cardFilter).focus();
+    if (target && !target.disabled) target.focus();
+    else (cardList.hidden ? deckText : cardFilter).focus();
   }
 
   function loadDeck(text: string): void {
@@ -477,6 +504,7 @@ export function init(): () => void {
     if (event.key === 'Escape') cancelListEditor();
   });
   cardFilter.addEventListener('input', renderCardList);
+  element('forget-orphans').addEventListener('click', forgetOrphans);
   deckText.addEventListener('input', () => {
     if (loadedText !== null) renderSummary();
   });
