@@ -996,3 +996,92 @@ describe('forecast', () => {
     expect(lis()).toEqual(before);
   });
 });
+
+describe('orphans', () => {
+  const confirmStub = vi.fn();
+  const answer = (v: boolean) => {
+    confirmStub.mockReset();
+    confirmStub.mockReturnValue(v);
+    vi.stubGlobal('confirm', confirmStub);
+  };
+  const area = () => $('deck-text') as HTMLTextAreaElement;
+  const hidden = () => ($('orphans') as HTMLElement).hidden;
+  const text = 'Saved schedules for cards no longer in the deck: ';
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const setup = async () => {
+    const { parseDeck } = await import('../src/parser');
+    const { SAMPLE_DECK } = await import('../src/sample');
+    const cards = parseDeck(SAMPLE_DECK).cards;
+    const s = { repetitions: 2, easiness: 2.5, interval: 6, due: addDays(todayString(new Date()), 3) };
+    const states = { [cards[0].id]: s, 'gone-1': s, 'gone-2': s };
+    localStorage.setItem('fc.deckText', SAMPLE_DECK);
+    localStorage.setItem('fc.states', JSON.stringify(states));
+    await boot();
+    return { cards, s, states };
+  };
+
+  it('is hidden without orphans', async () => {
+    await boot();
+    expect(hidden()).toBe(true);
+  });
+
+  it('shows the count', async () => {
+    await setup();
+    expect(hidden()).toBe(false);
+    expect($('orphans-text').textContent).toBe(`${text}2.`);
+  });
+
+  it('forgets after confirm', async () => {
+    const { cards, s } = await setup();
+    answer(true);
+    click('forget-orphans');
+    expect(confirmStub).toHaveBeenCalledWith(
+      'Forget 2 saved schedule(s) for cards no longer in the deck? This cannot be undone.',
+    );
+    expect(JSON.parse(localStorage.getItem('fc.states')!)).toEqual({ [cards[0].id]: s });
+    expect(hidden()).toBe(true);
+    expect(document.activeElement).toBe($('deck-text'));
+  });
+
+  it('keeps everything when declined', async () => {
+    const { states } = await setup();
+    answer(false);
+    click('forget-orphans');
+    expect(JSON.parse(localStorage.getItem('fc.states')!)).toEqual(states);
+    expect(hidden()).toBe(false);
+  });
+
+  it('is disabled for a dirty deck and ignores unsaved text', async () => {
+    await setup();
+    area().value += '\nX :: Y';
+    area().dispatchEvent(new Event('input'));
+    expect(($('forget-orphans') as HTMLButtonElement).disabled).toBe(true);
+    expect($('orphans-text').textContent).toBe(`${text}2.`);
+  });
+
+  it('appears after editing a line and loading', async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    click('done');
+    area().value = area().value.replace('France :: Paris', 'France :: Paris!');
+    area().dispatchEvent(new Event('input'));
+    click('load');
+    expect($('orphans-text').textContent).toBe(`${text}1.`);
+  });
+
+  it('focuses the textarea after deleting the last card', async () => {
+    localStorage.setItem('fc.deckText', 'A :: B');
+    await boot();
+    answer(true);
+    ($('card-rows').querySelector('button.row-edit') as HTMLButtonElement).click();
+    click('list-edit-delete');
+    expect(document.activeElement).toBe($('deck-text'));
+  });
+});
