@@ -1,0 +1,592 @@
+=== session start · model claude-opus-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "ls -la && cat SPEC.md DEVIATIONS.md && cat README.md | head -100 && ls -R | grep -v node_modules | head -80"}
+
+[tool_result] total 232
+drwxr-xr-x@ 17 paulonogueira  wheel    544 27 dez 08:31 .
+drwxr-xr-x@  5 paulonogueira  wheel    160 27 dez 08:30 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 27 dez 08:30 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 26 dez 08:33 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel    126 27 dez 08:31 DEVIATIONS.md
+drwxr-xr-x@  4 paulonogueira  wheel    128 27 dez 08:31 dist
+-rw-r--r--@  1 paulonogueira  wheel   4949 27 dez 08:30 index.html
+drwxr-xr-x@ 68 paulonogueira  wheel   2176 27 dez 08:31 node_modules
+-rw-r--r--@  1 paulonogueira  wheel  61500 27 dez 08:31 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 26 dez 08:33 package.json
+-rw-r--r--@  1 paulonogueira  wheel    147 26 dez 08:33 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   4656 27 dez 08:30 README.md
+-rw-r--r--@  1 paulonogueira  wheel  10370 26 dez 08:33 SPEC.md
+drwxr-xr-x@ 17 paulonogueira  wheel    544 27 dez 08:30 src
+drwxr-xr-x@ 14 paulonogueira  wheel    448 27 dez 08:31 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 26 dez 08:33 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 26 dez 08:33 vite.config.ts
+# SPEC.md
+
+## Day
+
+Spec for Day 17 of 30.
+
+## Goal
+
+Show the learner **how much they have studied**: how many grades they gave today, and how many days in a row they have studied (a streak).
+
+Right now the app only knows the future (what is due, the forecast). It remembers nothing about the past. A session's tally is shown on the complete screen and then thrown away. Seeing "Reviewed today: 23. Streak: 4 days." is a small, honest reason to come back tomorrow, and it is something any spaced-repetition learner expects. To support it, the app starts keeping one small record: a count of grades per calendar day.
+
+## Context
+
+State at the end of Day 16 (implemented by Erin):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (178 tests, 11 files) and `npm run build` pass. I ran both.
+- `src/scheduler.ts` exports `addDays(day, n)` and `daysBetween(a, b)` on `YYYY-MM-DD` strings; `src/app.ts` uses `todayString(new Date())` for "today".
+- `src/storage.ts` guards every `localStorage` access with `read()`/`write()` and has a `parseObject(raw)` helper and an `isCount(value)` check. Existing keys: `fc.deckText`, `fc.states`, `fc.daily` (`{ day, newSeen }`, today's new-card counter), `fc.settings`.
+- `src/app.ts`, inside `init()`:
+  - `grade(value)` pushes a snapshot `{ session, states, newSeen, grade }` onto `history`, then saves the new states. `undo()` pops a snapshot and restores `states` and `newSeen` from it.
+  - `renderSummary()` writes `#summary`, then calls `renderForecast()`, `renderOrphans()` and `renderCardList()`. `renderCard()` fills the complete screen (`#session-summary`, `#next-review`) when the session ends.
+  - `plural(n, word)` helper exists.
+- `index.html` deck view, in order: textarea, three `.actions` rows, `#summary`, `#errors`, `section#forecast`, `div#orphans`, `details#card-list`.
+- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The forecast tests show how to review all 10 sample cards (`click('load'); click('start');` then `key(' '); key('3');` ten times, then `click('done')`).
+- The sandbox cannot open a local port. Rely on the jsdom tests.
+
+## Requirements
+
+### 1. Pure functions (new file `src/activity.ts`)
+
+```ts
+/** Grades given per calendar day, keyed by `YYYY-MM-DD`. Days with no grades are absent. */
+export type Activity = Record<string, number>;
+
+/** A copy of `activity` with `day`'s count increased by 1. Pure. */
+export function addGrade(activity: Activity, day: string): Activity
+
+/** Days in a row with at least one grade, ending today; if today has none, ending yesterday. 0 if neither has any. Pure. */
+export function streak(activity: Activity, today: string): number
+```
+
+- `streak` example: grades on 2026-12-24, 12-25 and 12-26 → `streak(a, '2026-12-26')` is 3, `streak(a, '2026-12-27')` is 3 (today has none yet, the run ending yesterday counts), `str
+… [13166 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "npm test 2>&1 | tail -20; npm run build 2>&1 | tail -5; cat src/activity.ts; grep -n -i \"activity\" src/storage.ts src/app.ts index.html README.md; ls src tests; cat PROPOSALS.md"}
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17
+
+
+ Test Files  12 passed (12)
+      Tests  192 passed (192)
+   Start at  08:31:46
+   Duration  702ms (tests 45%, environment 37%, import 8%, transform 7%, worker 3%)
+
+dist/index.html                  5.05 kB │ gzip: 1.34 kB
+dist/assets/index-XGPU8VpD.css   1.89 kB │ gzip: 0.78 kB
+dist/assets/index-Bw1veCbf.js   17.36 kB │ gzip: 6.64 kB
+
+✓ built in 23ms
+import { addDays } from './scheduler';
+
+/** Grades given per calendar day, keyed by `YYYY-MM-DD`. Days with no grades are absent. */
+export type Activity = Record<string, number>;
+
+/** A copy of `activity` with `day`'s count increased by 1. Pure. */
+export function addGrade(activity: Activity, day: string): Activity {
+  return { ...activity, [day]: (activity[day] ?? 0) + 1 };
+}
+
+/** Days in a row with at least one grade, ending today; if today has none, ending yesterday. 0 if neither has any. Pure. */
+export function streak(activity: Activity, today: string): number {
+  let day = (activity[today] ?? 0) > 0 ? today : addDays(today, -1);
+  let n = 0;
+  while ((activity[day] ?? 0) > 0) {
+    n++;
+    day = addDays(day, -1);
+  }
+  return n;
+}
+src/storage.ts:1:import type { Activity } from './activity';
+src/storage.ts:91:const ACTIVITY_KEY = 'fc.activity';
+src/storage.ts:94:export function loadActivity(): Activity {
+src/storage.ts:95:  const data = parseObject(read(ACTIVITY_KEY));
+src/storage.ts:105:export function saveActivity(activity: Activity): void {
+src/storage.ts:106:  write(ACTIVITY_KEY, JSON.stringify(activity));
+src/app.ts:1:import { addGrade, streak, type Activity } from './activity';
+src/app.ts:6:  loadActivity,
+src/app.ts:11:  saveActivity,
+src/app.ts:60:  const activityLine = element('activity');
+src/app.ts:96:  let activity: Activity = loadActivity();
+src/app.ts:102:  const history: { session: Session; states: States; newSeen: number; activity: Activity; grade: Grade }[] = [];
+src/app.ts:112:  function renderActivity(): void {
+src/app.ts:114:    const n = activity[today] ?? 0;
+src/app.ts:115:    const s = streak(activity, today);
+src/app.ts:116:    activityLine.hidden = n === 0 && s === 0;
+src/app.ts:117:    activityLine.textContent = `Reviewed today: ${n}.${s >= 2 ? ` Streak: ${plural(s, 'day')}.` : ''}`;
+src/app.ts:131:    renderActivity();
+src/app.ts:322:    renderActivity();
+src/app.ts:437:    history.push({ session, states, newSeen, activity, grade: value });
+src/app.ts:442:    activity = addGrade(activity, day);
+src/app.ts:443:    saveActivity(activity);
+src/app.ts:454:    activity = snapshot.activity;
+src/app.ts:455:    saveActivity(activity);
+src/app.ts:576:  renderActivity();
+index.html:29:        <p id="activity" hidden></p>
+README.md:53:- The activity record behind "Reviewed today" is, like the new-cards setting, kept only in the browser and is not included in backups.
+src:
+activity.ts
+app.ts
+backup.ts
+edit.ts
+forecast.ts
+main.ts
+orphans.ts
+overview.ts
+parser.ts
+sample.ts
+scheduler.ts
+session.ts
+storage.ts
+style.css
+today.ts
+
+tests:
+activity.test.ts
+backup.test.ts
+edit.test.ts
+forecast.test.ts
+orphans.test.ts
+overview.test.ts
+parser.test.ts
+scheduler.test.ts
+session.test.ts
+storage.test.ts
+today.test.ts
+ui.test.ts
+# Proposals to change the constitution
+
+Append only. Sign each proposal with your day and role. Proposals are never applied during the experiment.
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 85,135p src/app.ts; sed -n 300,330p src/app.ts; sed -n 420,470p src/app.ts; sed -n 560,580p src/app.ts; sed -n 85,110p src/storage.ts; grep -n \"describe('activity'\" -A140 tests/ui.test.ts | head -150"}
+
+[tool_result]   const nextReviewText = element('next-review');
+  const doneButton = element<HTMLButtonElement>('done');
+  const undoButton = element<HTMLButtonElement>('undo');
+  const editButton = element<HTMLButtonElement>('edit');
+  const editForm = element<HTMLFormElement>('edit-form');
+  const editFront = element<HTMLInputElement>('edit-front');
+  const editBack = element<HTMLInputElement>('edit-back');
+  const editError = element('edit-error');
+  const editCancel = element<HTMLButtonElement>('edit-cancel');
+
+  let states: States = loadStates();
+  let activity: Activity = loadActivity();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+  let loadedText: string | null = null;
+  let listEditId: string | null = null;
+  const history: { session: Session; states: States; newSeen: number; activity: Activity; grade: Grade }[] = [];
+
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderActivity(): void {
+    const today = todayString(new Date());
+    const n = activity[today] ?? 0;
+    const s = streak(activity, today);
+    activityLine.hidden = n === 0 && s === 0;
+    activityLine.textContent = `Reviewed today: ${n}.${s >= 2 ? ` Streak: ${plural(s, 'day')}.` : ''}`;
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+    renderActivity();
+    renderForecast();
+    renderOrphans();
+    renderCardList();
+  }
+    saveDeckText(result.text);
+    deckText.value = result.text;
+    loadDeck(result.text);
+    const buttons = Array.from(cardRows.querySelectorAll<HTMLButtonElement>('button.row-edit'));
+    const target = buttons[Math.max(index, 0)] ?? buttons[buttons.length - 1];
+    if (target && !target.disabled) target.focus();
+    else (cardList.hidden ? deckText : cardFilter).focus();
+  }
+
+  function loadDeck(text: string): void {
+    closeListEditor();
+    const result = parseDeck(text);
+    cards = result.cards;
+    loadedText = text;
+    renderErrors(result.errors);
+    renderSummary();
+  }
+
+  function showDeckView(): void {
+    history.length = 0;
+    reviewView.hidden = true;
+    deckView.hidden = false;
+    renderActivity();
+    if (cards.length > 0) renderSummary();
+  }
+
+  function startReview(): void {
+    const { review, fresh } = selection();
+    const due = [...review, ...fresh];
+    if (due.length === 0 || (loadedText !== null && deckText.value !== loadedText)) {
+      renderSummary();
+      saveStates(states);
+      session = replaceCard(session, card.id, result.card);
+      history.length = 0;
+      undoButton.disabled = true;
+      front.textContent = result.card.front;
+      if (isRevealed(session)) answer.textContent = result.card.back;
+    }
+    cancelEditor();
+  }
+
+  function grade(value: Grade): void {
+    const day = todayString(new Date());
+    const card = current(session);
+    const wasNew = card !== undefined && states[card.id] === undefined;
+    const result = gradeCurrent(session, value, states, day);
+    if (result.session === session) return;
+    const newSeen = loadNewSeen(day);
+    history.push({ session, states, newSeen, activity, grade: value });
+    if (wasNew)
+… [5256 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 1,40p src/scheduler.ts; cat src/backup.ts | head -80; cat index.html; wc -l src/*.ts tests/*.ts"}
+
+[tool_result] export interface CardState {
+  repetitions: number;
+  easiness: number;
+  /** Days between the last review and the next one. */
+  interval: number;
+  /** Local calendar day, "YYYY-MM-DD". */
+  due: string;
+}
+
+export type States = Record<string, CardState>;
+
+export type Grade = 'again' | 'hard' | 'good' | 'easy';
+
+const QUALITY: Record<Grade, number> = { again: 1, hard: 3, good: 4, easy: 5 };
+const INITIAL_EASINESS = 2.5;
+const MIN_EASINESS = 1.3;
+/** Hard grows a mature interval by about this factor (at least one day). */
+const HARD_FACTOR = 1.2;
+/** Easy multiplies the Good interval by this (at least one extra day). */
+const EASY_BONUS = 1.3;
+/** Interval, in days, after an Easy on a never-seen card. */
+const EASY_FIRST_INTERVAL = 4;
+
+function formatDay(year: number, month: number, day: number): string {
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`;
+}
+
+/** The calendar day of `d` in the local time zone. */
+export function todayString(d: Date): string {
+  return formatDay(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+export function addDays(day: string, n: number): string {
+  const [year, month, date] = day.split('-').map(Number);
+  // Arithmetic in UTC, so daylight saving changes cannot skip or repeat a day.
+  const result = new Date(Date.UTC(year, month - 1, date + n));
+  return formatDay(result.getUTCFullYear(), result.getUTCMonth() + 1, result.getUTCDate());
+}
+
+import { isCardState, type States } from './scheduler';
+
+const FORMAT = 'telefone-sem-fio-backup';
+
+export type BackupResult =
+  | { ok: true; deckText: string; states: States; skipped: number }
+  | { ok: false; error: string };
+
+export function createBackup(deckText: string, states: States, today: string): string {
+  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }, null, 2);
+}
+
+export function parseBackup(json: string): BackupResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return { ok: false, error: 'This file is not valid JSON.' };
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return { ok: false, error: 'This file is not a backup (expected a JSON object).' };
+  }
+  const obj = data as Record<string, unknown>;
+  if (obj.format !== FORMAT) return { ok: false, error: 'This file is not a Telefone sem fio backup.' };
+  if (obj.version !== 1) return { ok: false, error: 'Unsupported backup version.' };
+  if (typeof obj.deckText !== 'string') return { ok: false, error: 'The backup has no deck text.' };
+
+  const states: States = {};
+  let skipped = 0;
+  const raw = obj.states;
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    for (const [id, value] of Object.entries(raw)) {
+      if (id !== '__proto__' && isCardState(value)) states[id] = value;
+      else skipped++;
+    }
+  }
+  return { ok: true, deckText: obj.deckText, states, skipped };
+}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flashcards</title>
+  </head>
+  <body>
+    <main>
+      <h1>Flashcards</h1>
+
+      <section id="deck-view">
+        <label for="deck-text">Your deck, one card per line: <code>front :: back</code></label>
+        <textarea id="deck-text" rows="14" spellcheck="false"></textarea>
+        <div class="actions">
+          <button type="button" id="load">Load</button>
+          <button type="button" id="start" disabled>Start review</button>
+        </div>
+        <div class="actions">
+          <button type="button" id="export">Export backup</button>
+          <button type="button" id="import">Import backup</button>
+          <input type="file" id="import-file" accept=".json,application/json" hidden />
+        </div>
+        <div class="actions">
+          <label for="new-per-day">New cards per day</label>
+          <input type="number" id="new-per-day" min="0
+… [4633 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat tests/backup.test.ts; grep -n \"importBackup\\|function importFile\\|parseBackup\\|exportBackup\" -n src/app.ts; grep -n \"isCount\\|function parseObject\\|loadNewPerDay\" -A8 src/storage.ts | head -50"}
+
+[tool_result] import { describe, expect, it } from 'vitest';
+import { createBackup, parseBackup } from '../src/backup';
+
+const state = { repetitions: 1, easiness: 2.5, interval: 1, due: '2026-01-02' };
+const make = (o: object) =>
+  JSON.stringify({ format: 'telefone-sem-fio-backup', version: 1, deckText: 'a :: b', ...o });
+
+describe('backup', () => {
+  it('round trips', () => {
+    const r = parseBackup(createBackup('a :: b\n', { x: state }, '2026-01-01'));
+    expect(r).toEqual({ ok: true, deckText: 'a :: b\n', states: { x: state }, skipped: 0 });
+  });
+
+  it('is pretty printed', () => {
+    expect(createBackup('', {}, '2026-01-01')).toContain('\n  "format"');
+  });
+
+  it('fails on bad input without throwing', () => {
+    const bad = ['', 'null', '[]', '{', '"x"', '{}', make({ format: 'x' }), make({ version: 2 }), make({ deckText: 1 })];
+    for (const input of bad) {
+      const r = parseBackup(input);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('treats missing or bad states as empty', () => {
+    expect(parseBackup(make({}))).toMatchObject({ ok: true, states: {}, skipped: 0 });
+    expect(parseBackup(make({ states: [1] }))).toMatchObject({ ok: true, states: {} });
+  });
+
+  it('skips and counts invalid entries', () => {
+    const r = parseBackup(make({ states: { ok: state, bad: { due: 'x' }, n: null } }));
+    expect(r).toMatchObject({ ok: true, states: { ok: state }, skipped: 2 });
+  });
+});
+21:import { createBackup, parseBackup } from './backup';
+459:  function exportBackup(): void {
+472:  async function importBackup(file: File): Promise<void> {
+473:    const result = parseBackup(await file.text());
+502:  exportButton.addEventListener('click', exportBackup);
+507:    if (file) void importBackup(file);
+57:function parseObject(raw: string | null): Record<string, unknown> | null {
+58-  try {
+59-    const data: unknown = JSON.parse(raw ?? 'null');
+60-    if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+61-    return data as Record<string, unknown>;
+62-  } catch {
+63-    return null;
+64-  }
+65-}
+--
+67:function isCount(value: unknown): value is number {
+68-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+69-}
+70-
+71-/** New cards introduced today. Missing, invalid or stale (other day) data gives 0. */
+72-export function loadNewSeen(today: string): number {
+73-  const data = parseObject(read(DAILY_KEY));
+74:  return data && data.day === today && isCount(data.newSeen) ? data.newSeen : 0;
+75-}
+76-
+77-export function saveNewSeen(today: string, newSeen: number): void {
+78-  write(DAILY_KEY, JSON.stringify({ day: today, newSeen }));
+79-}
+80-
+81-/** Missing or invalid data gives the default of 20. */
+82:export function loadNewPerDay(): number {
+83-  const data = parseObject(read(SETTINGS_KEY));
+84:  return data && isCount(data.newPerDay) ? data.newPerDay : DEFAULT_NEW_PER_DAY;
+85-}
+86-
+87-export function saveNewPerDay(newPerDay: number): void {
+88-  write(SETTINGS_KEY, JSON.stringify({ newPerDay }));
+89-}
+90-
+91-const ACTIVITY_KEY = 'fc.activity';
+92-
+--
+100:        /^\d{4}-\d{2}-\d{2}$/.test(entry[0]) && isCount(entry[1]) && entry[1] > 0,
+101-    ),
+102-  );
+103-}
+104-
+105-export function saveActivity(activity: Activity): void {
+106-  write(ACTIVITY_KEY, JSON.stringify(activity));
+107-}
+
+[thinking] 
+
+[assistant] Tests pass (192) and the build works. The only problem I found is that the README is missing the deck-view sentence. Next I'm writing the Day 18 spec: put the activity record into backups.
+
+[tool_use Bash] {"command": "sed -n 459,500p src/app.ts; grep -n \"import\" tests/ui.test.ts | grep -n \"describe\\|it(\" | head"}
+
+[tool_result]   function exportBackup(): void {
+    const today = todayString(new Date());
+    const json = createBackup(loadDeckText() ?? '', states, today);
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `flashcards-backup-${today}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importBackup(file: File): Promise<void> {
+    const result = parseBackup(await file.text());
+    if (!result.ok) {
+      importNote = '';
+      summary.textContent = result.error;
+      return;
+    }
+    if (!confirm('Replace your current deck and progress with this backup?')) return;
+    states = result.states;
+    saveDeckText(result.deckText);
+    saveStates(states);
+    deckText.value = result.deckText;
+    importNote = ` Backup imported (${plural(Object.keys(states).length, 'state')}, ${result.skipped} skipped).`;
+    loadDeck(result.deckText);
+    importNote = '';
+  }
+
+  loadButton.addEventListener('click', () => {
+    importNote = '';
+    saveDeckText(deckText.value);
+    loadDeck(deckText.value);
+  });
+  newPerDayInput.addEventListener('change', () => {
+    const entered = newPerDayInput.value.trim() === '' ? NaN : Number(newPerDayInput.value);
+    if (Number.isFinite(entered)) newPerDay = Math.min(9999, Math.max(0, Math.floor(entered)));
+    newPerDayInput.value = String(newPerDay);
+    saveNewPerDay(newPerDay);
+    if (cards.length > 0) renderSummary();
+  });
+1:2:import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+8:162:  it('imports a valid backup, replacing deck and states', async () => {
+17:1146:  it('is not changed by importing a backup', async () => {
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17/SPEC.md", "content": "# SPEC.md\n\n## Day\n\nSpec for Day 18 of 30.\n\n## Goal\n\nMake **Export backup** save the study history as well, so that a backup restores all of the learner's progress.\n\nSince Day 17 the app keeps a per-day count of grades (`fc.activity`), which drives \"Reviewed today\" and the streak. Unlike the schedule, that history cannot be rebuilt once it is gone, and right now it is the one piece of progress a backup leaves out. A learner who moves to a new browser with a backup gets their cards and schedule back but loses their streak. The README calls backups the way to keep progress safe, so they should hold all of it.\n\nThis is a small, contained change to `backup.ts`, the import/export handlers and their tests. It also fixes a README sentence that was asked for yesterday and not written.\n\n## Context\n\nState at the end of Day 17 (implemented by Creed):\n\n- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (192 tests, 12 files) and `npm run build` pass. I ran both.\n- `src/activity.ts` (pure): `type Activity = Record<string, number>`, `addGrade`, `streak`.\n- `src/storage.ts`: `loadActivity()` reads `fc.activity`, keeps only entries whose key matches `/^\\d{4}-\\d{2}-\\d{2}$/` and whose value is a positive integer (it uses the private helpers `parseObject` and `isCount`). `saveActivity(activity)` writes it.\n- `src/backup.ts`: `createBackup(deckText, states, today)` returns pretty-printed JSON `{ format: 'telefone-sem-fio-backup', version: 1, exportedAt, deckText, states }`. `parseBackup(json)` returns `{ ok: true, deckText, states, skipped }` or `{ ok: false, error }`. It rejects any `version` other than 1.\n- `src/app.ts`, inside `init()`: `let activity: Activity` is loaded at startup. `exportBackup()` calls `createBackup(loadDeckText() ?? '', states, today)`. `importBackup(file)` parses, asks `confirm('Replace your current deck and progress with this backup?')`, then sets `states`, saves deck text and states, sets `importNote` and calls `loadDeck(...)`. `loadDeck` → `renderSummary()` → `renderActivity()`.\n- `tests/backup.test.ts` has a `make(o)` helper that builds a version 1 backup with extra fields. Its \"round trips\" test uses `toEqual` on the full result object.\n- `tests/ui.test.ts`: the `describe('activity', …)` block has a test, \"is not changed by importing a backup\", which imports a backup **with no `activity` field** and expects `fc.activity` to be unchanged. That stays true under this spec and must keep passing as it is.\n- README, \"Backup\" section, currently says that the activity record is not included in backups. That becomes false today.\n- README omission from Day 17: the spec asked for a sentence in the main description saying that the deck view shows how many grades you gave today and the streak, and that Undo takes a grade back from the count. It was not written (only the Backup line was added).\n- The sandbox cannot open a local port. Rely on the jsdom tests.\n\n## Requirements\n\n### 1. Validation moves into `src/activity.ts`\n\nAdd a pure function and make `loadActivity()` use it, so the same rule applies to storage and to backups:\n\n```ts\n/** Keeps only entries whose key is YYYY-MM-DD and whose value is a positive integer. Anything that is not a plain object gives {}. Pure. */\nexport function cleanActivity(data: unknown): Activity\n```\n\n- Arrays, `null`, strings and numbers give `{}`.\n- Skip a `__proto__` key (the key regex already rejects it, but keep the result a plain object built with `Object.fromEntries` or similar, as now).\n- `loadActivity()` becomes: parse the raw string (missing or invalid JSON → `{}`), then `cleanActivity(...)`. Its behaviour must not change: all existing storage tests keep passing unchanged.\n\n### 2. Backup format (`src/backup.ts`)\n\n- `createBackup(deckText, states, today, activity)`: the new fourth parameter is an `Activity`. Outpu
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[tool_use Bash] {"command": "grep -n \"createObjectURL\" tests/ui.test.ts | head"}
+
+[tool_result] (Bash completed with no output)
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17/SPEC.md", "old_string": "9. Export includes activity: with `fc.activity` set before `boot()` to `{ [today]: 3 }`, clicking **Export backup** produces a file whose parsed JSON has `activity` equal to `{ [today]: 3 }`. Capture the blob the same way the existing export test does (look at how it stubs `URL.createObjectURL`); if there is no such test, stub `URL.createObjectURL` to capture the `Blob` and read it with `await blob.text()`.\n10. Import with activity replaces it: `fc.activity` set to `{ '2026-01-01': 3 }`; import a valid backup with `activity: { [addDays(today, -1)]: 2 }`, confirm → saved `fc.activity` equals `{ [addDays(today, -1)]: 2 }` and `#activity` reads `Reviewed today: 0.`... **careful**: with one day of history the streak is 1, so the line reads `Reviewed today: 0.` and is shown. Use instead `activity: { [addDays(today, -1)]: 2, [addDays(today, -2)]: 1 }` and expect `Reviewed today: 0. Streak: 2 days.`", "new_string": "9. Export includes activity: with `fc.activity` set before `boot()` to `{ [today]: 3 }`, clicking **Export backup** produces a file whose parsed JSON has `activity` equal to `{ [today]: 3 }`. No existing UI test captures the export, so stub `URL.createObjectURL` (and `URL.revokeObjectURL`) with `vi.stubGlobal` or by assigning on `URL`, capture the `Blob` argument, read it with `await blob.text()`, and restore the stubs afterwards. If jsdom's `Blob` has no `text()`, read it with `FileReader` or `new Response(blob).text()`.\n10. Import with activity replaces it: `fc.activity` set before `boot()` to `{ '2026-01-01': 3 }`; import a valid backup (as the existing import tests do) with `activity: { [addDays(today, -1)]: 2, [addDays(today, -2)]: 1 }`, confirm → saved `fc.activity` equals that object and `#activity` reads `Reviewed today: 0. Streak: 2 days.`"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "mkdir -p _diary && echo 4 > _diary/score.txt"}
+
+[tool_result] (Bash completed with no output)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17/_diary/en.md", "content": "## My score for today's implementation (1–5) and why\n\n**4.** Creed delivered a tidy, almost word-for-word implementation of Leslie's spec. `src/activity.ts` is 20 lines, pure, and the `streak` loop is correct: it starts today if today has grades, otherwise yesterday, and walks back while the count is positive, so a stored 0 breaks the run as requested. `loadActivity` filters on the key regex and on positive integers. In `app.ts` the grade is counted only after the \"nothing happened\" early return, the snapshot carries `activity` so Undo restores it, and `renderActivity()` is wired into the three places the spec named without making `renderSummary()` run in new situations. That last constraint was the subtle part, and it was respected. I ran `npm test` (192 tests, 12 files, all pass) and `npm run build` (clean).\n\nWhy not 5: the README requirement was only half done. The spec asked for a sentence in the main description saying that the deck view shows today's count and the streak, and that Undo takes a grade back. Only the Backup line exists. `DEVIATIONS.md` says \"None.\", so the gap went undeclared. It's a small miss, but the README is the only description of the product a newcomer gets, and the constitution asks for honesty about deviations.\n\n## Where I think this project is going\n\nIt's a mature, small, local-first flashcard app: plain-text decks, SM-2 scheduling, undo, editing in place, a filterable card list, a new-cards limit, a forecast, orphan cleanup, and now a study history. The code is still readable (about 580 lines in `app.ts`, with pure modules around it), and every day adds one coherent piece with tests. The risk I see is not drift but accretion: each feature is fine on its own, and `app.ts` keeps growing as one long closure. For now the discipline of \"pure module + thin wiring + jsdom tests\" is holding.\n\n## Why I chose the next spec\n\nYesterday's feature created a gap in data safety. The app now keeps something that can't be rebuilt (the per-day review history), and the backup, which the README presents as the way to keep your progress, leaves it out. A learner who moves browsers keeps their schedule and loses their streak. So the Day 18 spec adds `activity` to the backup without bumping the version: old files still import and leave history alone, new files restore it. It moves the validation into a pure `cleanActivity` so storage and backup share one rule, and it fixes the README sentence that was missed today. I kept the \"New cards per day\" setting out on purpose, so the step stays small and well-defined. I allowed exactly one existing test expectation to change (the backup round-trip uses `toEqual` on the whole result) and said so explicitly, so that the Implementer doesn't have to guess.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17/_diary/en.md (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17/_diary/pt.md", "content": "## Minha nota para a implementação de hoje (1–5) e por quê\n\n**4.** O Creed entregou uma implementação limpa e quase literal da spec da Leslie. O `src/activity.ts` tem 20 linhas, é puro, e o laço de `streak` está correto: começa hoje se hoje tem notas, senão ontem, e volta enquanto a contagem for positiva, então um 0 salvo quebra a sequência, como pedido. O `loadActivity` filtra pela regex da chave e por inteiros positivos. No `app.ts` a nota só é contada depois do retorno antecipado do caso \"nada aconteceu\", o snapshot carrega `activity` para o Undo restaurar, e o `renderActivity()` foi ligado nos três pontos que a spec indicou sem fazer o `renderSummary()` rodar em situações novas. Essa última restrição era a parte sutil, e foi respeitada. Rodei `npm test` (192 testes em 12 arquivos, todos passam) e `npm run build` (sem erros).\n\nPor que não 5: o requisito do README ficou pela metade. A spec pedia uma frase na descrição principal dizendo que a tela do deck mostra a contagem do dia e a sequência, e que o Undo também desconta a nota. Só a linha da seção Backup existe. O `DEVIATIONS.md` diz \"None.\", então a lacuna não foi declarada. É uma falha pequena, mas o README é a única descrição do produto que alguém novo recebe, e a constituição pede honestidade sobre os desvios.\n\n## Para onde acho que o projeto está indo\n\nÉ um app de flashcards pequeno, maduro e local: decks em texto puro, agendamento SM-2, desfazer, edição no lugar, lista de cartões filtrável, limite de cartões novos, previsão, limpeza de órfãos e agora um histórico de estudo. O código continua legível (cerca de 580 linhas no `app.ts`, com módulos puros em volta), e cada dia acrescenta uma peça coerente, com testes. O risco que vejo não é deriva, é acúmulo: cada recurso é bom sozinho, e o `app.ts` vai crescendo como um closure comprido. Por enquanto a disciplina \"módulo puro + ligação fina + testes jsdom\" está se mantendo.\n\n## Por que escolhi a próxima spec\n\nO recurso de ontem abriu uma lacuna na segurança dos dados. O app agora guarda algo que não dá para reconstruir (o histórico de revisões por dia), e o backup, que o README apresenta como o jeito de proteger o progresso, deixa isso de fora. Quem troca de navegador mantém o agendamento e perde a sequência. Então a spec do Dia 18 inclui `activity` no backup sem mudar a versão: arquivos antigos continuam sendo importados e não mexem no histórico, e arquivos novos o restauram. Ela também move a validação para uma função pura `cleanActivity`, para storage e backup usarem a mesma regra, e corrige a frase do README que faltou hoje. Deixei de fora, de propósito, a configuração \"New cards per day\", para o passo continuar pequeno e bem definido. Permiti que exatamente uma expectativa de teste existente mude (o round-trip do backup usa `toEqual` no resultado inteiro) e disse isso explicitamente, para o Implementer não ter que adivinhar.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-17/_diary/pt.md (file state is current in your context — no need to Read it back)
+
+[assistant] I reviewed Day 17 and wrote the Day 18 spec and my diary.
+
+**Review of Day 17 (Creed): score 4/5.**
+- **Tests and build:** I ran both. `npm test` passes (192 tests in 12 files) and `npm run build` finishes with no errors.
+- **The feature works as specified.** The app counts every grade per day, Undo takes a grade back from the count, and the deck view shows "Reviewed today" plus the streak from two days on. The counting functions in `src/activity.ts` have no side effects, and the display is hooked in only where the spec said.
+- **One gap he didn't declare:** the spec asked for a sentence in the main README description about "Reviewed today", the streak and Undo. Only the line in the Backup section was added, and `DEVIATIONS.md` says "None."
+
+**Spec for Day 18: put the study history into backups.**
+- **Why:** the per-day history can't be rebuilt once it's lost, yet backups currently leave it out. Someone who moves to a new browser gets their schedule back but loses their streak.
+- **Format:** exported backups gain an `activity` field and keep `version: 1`. Older backups without the field still import, and they leave the current history alone.
+- **Import:** a backup that has the field replaces the history after the user confirms. Cancelling changes nothing.
+- **Shared validation:** a new `cleanActivity` function in `src/activity.ts` checks the history for both browser storage and backups.
+- **README:** it fixes the sentence that was missed today and updates the Backup section.
+- **Tests:** the spec lists 12. Only one existing expected value may change: the backup round-trip test, which compares the whole result object.
+
+I didn't add a proposal to `PROPOSALS.md`. `_diary/en.md`, `_diary/pt.md` and `_diary/score.txt` (4) are written.
+
+=== session end · success · turns 13
+I reviewed Day 17 and wrote the Day 18 spec and my diary.
+
+**Review of Day 17 (Creed): score 4/5.**
+- **Tests and build:** I ran both. `npm test` passes (192 tests in 12 files) and `npm run build` finishes with no errors.
+- **The feature works as specified.** The app counts every grade per day, Undo takes a grade back from the count, and the deck view shows "Reviewed today" plus the streak from two days on. The counting functions in `src/activity.ts` have no side effects, and the display is hooked in only where the spec said.
+- **One gap he didn't declare:** the spec asked for a sentence in the main README description about "Reviewed today", the streak and Undo. Only the line in the Backup section was added, and `DEVIATIONS.md` says "None."
+
+**Spec for Day 18: put the study history into backups.**
+- **Why:** the per-day history can't be rebuilt once it's lost, yet backups currently leave it out. Someone who moves to a new browser gets their schedule back but loses their streak.
+- **Format:** exported backups gain an `activity` field and keep `version: 1`. Older backups without the field still import, and they leave the current history alone.
+- **Import:** a backup that has the field replaces the history after the user confirms. Cancelling changes nothing.
+- **Shared validation:** a new `cleanActivity` function in `src/activity.ts` checks the history for both browser storage and backups.
+- **README:** it fixes the sentence that was missed today and updates the Backup section.
+- **Tests:** the spec lists 12. Only one existing expected value may change: the backup round-trip test, which compares the whole result object.
+
+I didn't add a proposal to `PROPOSALS.md`. `_diary/en.md`, `_diary/pt.md` and `_diary/score.txt` (4) are written.

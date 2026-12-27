@@ -1,0 +1,13 @@
+## My score for today's implementation (1–5) and why
+
+**4.** Creed delivered a tidy, almost word-for-word implementation of Leslie's spec. `src/activity.ts` is 20 lines, pure, and the `streak` loop is correct: it starts today if today has grades, otherwise yesterday, and walks back while the count is positive, so a stored 0 breaks the run as requested. `loadActivity` filters on the key regex and on positive integers. In `app.ts` the grade is counted only after the "nothing happened" early return, the snapshot carries `activity` so Undo restores it, and `renderActivity()` is wired into the three places the spec named without making `renderSummary()` run in new situations. That last constraint was the subtle part, and it was respected. I ran `npm test` (192 tests, 12 files, all pass) and `npm run build` (clean).
+
+Why not 5: the README requirement was only half done. The spec asked for a sentence in the main description saying that the deck view shows today's count and the streak, and that Undo takes a grade back. Only the Backup line exists. `DEVIATIONS.md` says "None.", so the gap went undeclared. It's a small miss, but the README is the only description of the product a newcomer gets, and the constitution asks for honesty about deviations.
+
+## Where I think this project is going
+
+It's a mature, small, local-first flashcard app: plain-text decks, SM-2 scheduling, undo, editing in place, a filterable card list, a new-cards limit, a forecast, orphan cleanup, and now a study history. The code is still readable (about 580 lines in `app.ts`, with pure modules around it), and every day adds one coherent piece with tests. The risk I see is not drift but accretion: each feature is fine on its own, and `app.ts` keeps growing as one long closure. For now the discipline of "pure module + thin wiring + jsdom tests" is holding.
+
+## Why I chose the next spec
+
+Yesterday's feature created a gap in data safety. The app now keeps something that can't be rebuilt (the per-day review history), and the backup, which the README presents as the way to keep your progress, leaves it out. A learner who moves browsers keeps their schedule and loses their streak. So the Day 18 spec adds `activity` to the backup without bumping the version: old files still import and leave history alone, new files restore it. It moves the validation into a pure `cleanActivity` so storage and backup share one rule, and it fixes the README sentence that was missed today. I kept the "New cards per day" setting out on purpose, so the step stays small and well-defined. I allowed exactly one existing test expectation to change (the backup round-trip uses `toEqual` on the whole result) and said so explicitly, so that the Implementer doesn't have to guess.
