@@ -1,11 +1,14 @@
+import { addGrade, streak, type Activity } from './activity';
 import { deleteCardLine, editCardText, moveState, removeState } from './edit';
 import { parseDeck, type Card, type ParseError } from './parser';
 import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
 import {
+  loadActivity,
   loadDeckText,
   loadNewPerDay,
   loadNewSeen,
   loadStates,
+  saveActivity,
   saveDeckText,
   saveNewPerDay,
   saveNewSeen,
@@ -54,6 +57,7 @@ export function init(): () => void {
   const importFile = element<HTMLInputElement>('import-file');
   const newPerDayInput = element<HTMLInputElement>('new-per-day');
   const summary = element('summary');
+  const activityLine = element('activity');
   const errorList = element('errors');
   const cardList = element<HTMLDetailsElement>('card-list');
   const cardListTitle = element('card-list').querySelector('summary')!;
@@ -89,12 +93,13 @@ export function init(): () => void {
   const editCancel = element<HTMLButtonElement>('edit-cancel');
 
   let states: States = loadStates();
+  let activity: Activity = loadActivity();
   let cards: Card[] = [];
   let session: Session = createSession([]);
   let importNote = '';
   let loadedText: string | null = null;
   let listEditId: string | null = null;
-  const history: { session: Session; states: States; newSeen: number; grade: Grade }[] = [];
+  const history: { session: Session; states: States; newSeen: number; activity: Activity; grade: Grade }[] = [];
 
   let newPerDay = loadNewPerDay();
   newPerDayInput.value = String(newPerDay);
@@ -102,6 +107,14 @@ export function init(): () => void {
   function selection(): ReturnType<typeof selectToday> {
     const day = todayString(new Date());
     return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderActivity(): void {
+    const today = todayString(new Date());
+    const n = activity[today] ?? 0;
+    const s = streak(activity, today);
+    activityLine.hidden = n === 0 && s === 0;
+    activityLine.textContent = `Reviewed today: ${n}.${s >= 2 ? ` Streak: ${plural(s, 'day')}.` : ''}`;
   }
 
   function renderSummary(): void {
@@ -115,6 +128,7 @@ export function init(): () => void {
       `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
       `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
     startButton.disabled = due === 0 || dirty;
+    renderActivity();
     renderForecast();
     renderOrphans();
     renderCardList();
@@ -305,6 +319,7 @@ export function init(): () => void {
     history.length = 0;
     reviewView.hidden = true;
     deckView.hidden = false;
+    renderActivity();
     if (cards.length > 0) renderSummary();
   }
 
@@ -419,11 +434,13 @@ export function init(): () => void {
     const result = gradeCurrent(session, value, states, day);
     if (result.session === session) return;
     const newSeen = loadNewSeen(day);
-    history.push({ session, states, newSeen, grade: value });
+    history.push({ session, states, newSeen, activity, grade: value });
     if (wasNew) saveNewSeen(day, newSeen + 1);
     session = result.session;
     states = result.states;
     saveStates(states);
+    activity = addGrade(activity, day);
+    saveActivity(activity);
     renderCard();
   }
 
@@ -434,6 +451,8 @@ export function init(): () => void {
     states = snapshot.states;
     saveStates(states);
     saveNewSeen(todayString(new Date()), snapshot.newSeen);
+    activity = snapshot.activity;
+    saveActivity(activity);
     renderCard();
   }
 
@@ -554,6 +573,7 @@ export function init(): () => void {
   deckText.value = saved ?? SAMPLE_DECK;
   // A returning user sees their counts right away; a new one starts by pressing Load.
   if (saved !== null) loadDeck(saved);
+  renderActivity();
 
   return () => document.removeEventListener('keydown', onKeydown);
 }

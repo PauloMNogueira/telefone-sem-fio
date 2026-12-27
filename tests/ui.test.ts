@@ -1085,3 +1085,81 @@ describe('orphans', () => {
     expect(document.activeElement).toBe($('deck-text'));
   });
 });
+
+describe('activity', () => {
+  const today = () => todayString(new Date());
+  const act = () => JSON.parse(localStorage.getItem('fc.activity') ?? '{}');
+  const gradeOne = (g: string) => {
+    key(' ');
+    key(g);
+  };
+
+  it('is hidden on a fresh boot', async () => {
+    await boot();
+    expect(($('activity') as HTMLElement).hidden).toBe(true);
+  });
+
+  it('counts grades and saves them', async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) gradeOne('3');
+    click('done');
+    expect($('activity').textContent).toBe('Reviewed today: 10.');
+    expect(($('activity') as HTMLElement).hidden).toBe(false);
+    expect(act()).toEqual({ [today()]: 10 });
+  });
+
+  it('undo restores the saved count', async () => {
+    await boot();
+    click('load');
+    click('start');
+    gradeOne('3');
+    expect(act()).toEqual({ [today()]: 1 });
+    key('u');
+    expect(act()[today()]).toBeUndefined();
+  });
+
+  it('counts an Again and its requeued grade', async () => {
+    await boot();
+    click('load');
+    click('start');
+    gradeOne('1');
+    for (let i = 0; i < 10; i++) gradeOne('3');
+    click('done');
+    expect($('activity').textContent).toBe('Reviewed today: 11.');
+  });
+
+  it('shows the streak', async () => {
+    const t = today();
+    const prior = { [addDays(t, -1)]: 2, [addDays(t, -2)]: 5, [addDays(t, -3)]: 1 };
+    localStorage.setItem('fc.activity', JSON.stringify(prior));
+    await boot();
+    expect($('activity').textContent).toBe('Reviewed today: 0. Streak: 3 days.');
+    click('load');
+    click('start');
+    gradeOne('3');
+    click('done');
+    expect($('activity').textContent).toBe('Reviewed today: 1. Streak: 4 days.');
+  });
+
+  it('is not changed by importing a backup', async () => {
+    const before = JSON.stringify({ '2026-01-01': 3 });
+    localStorage.setItem('fc.activity', before);
+    await boot();
+    vi.stubGlobal('confirm', () => true);
+    const backup = JSON.stringify({
+      format: 'telefone-sem-fio-backup',
+      version: 1,
+      exportedAt: '2026-01-01',
+      deckText: 'q :: a',
+      states: {},
+    });
+    const input = $('import-file') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File([backup], 'x.json')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect($('summary').textContent).toContain('Backup imported'));
+    expect(localStorage.getItem('fc.activity')).toBe(before);
+    vi.unstubAllGlobals();
+  });
+});

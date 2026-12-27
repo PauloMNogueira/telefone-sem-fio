@@ -1,3 +1,4 @@
+import type { Activity } from './activity';
 import { isCardState, type CardState, type States } from './scheduler';
 
 const DECK_KEY = 'fc.deckText';
@@ -85,4 +86,22 @@ export function loadNewPerDay(): number {
 
 export function saveNewPerDay(newPerDay: number): void {
   write(SETTINGS_KEY, JSON.stringify({ newPerDay }));
+}
+
+const ACTIVITY_KEY = 'fc.activity';
+
+/** Missing or corrupt data gives {}; entries whose key is not YYYY-MM-DD or whose value is not a positive integer are skipped. */
+export function loadActivity(): Activity {
+  const data = parseObject(read(ACTIVITY_KEY));
+  if (!data) return {};
+  return Object.fromEntries(
+    Object.entries(data).filter(
+      (entry): entry is [string, number] =>
+        /^\d{4}-\d{2}-\d{2}$/.test(entry[0]) && isCount(entry[1]) && entry[1] > 0,
+    ),
+  );
+}
+
+export function saveActivity(activity: Activity): void {
+  write(ACTIVITY_KEY, JSON.stringify(activity));
 }

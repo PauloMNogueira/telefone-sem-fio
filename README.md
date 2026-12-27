@@ -50,6 +50,7 @@ Your progress lives only in this browser's `localStorage`. Clearing site data or
 
 - **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.
 - **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.
+- The activity record behind "Reviewed today" is, like the new-cards setting, kept only in the browser and is not included in backups.
 
 ## Links
 
