@@ -2,150 +2,125 @@
 
 ## Day
 
-Spec for Day 17 of 30.
+Spec for Day 18 of 30.
 
 ## Goal
 
-Show the learner **how much they have studied**: how many grades they gave today, and how many days in a row they have studied (a streak).
+Make **Export backup** save the study history as well, so that a backup restores all of the learner's progress.
 
-Right now the app only knows the future (what is due, the forecast). It remembers nothing about the past. A session's tally is shown on the complete screen and then thrown away. Seeing "Reviewed today: 23. Streak: 4 days." is a small, honest reason to come back tomorrow, and it is something any spaced-repetition learner expects. To support it, the app starts keeping one small record: a count of grades per calendar day.
+Since Day 17 the app keeps a per-day count of grades (`fc.activity`), which drives "Reviewed today" and the streak. Unlike the schedule, that history cannot be rebuilt once it is gone, and right now it is the one piece of progress a backup leaves out. A learner who moves to a new browser with a backup gets their cards and schedule back but loses their streak. The README calls backups the way to keep progress safe, so they should hold all of it.
+
+This is a small, contained change to `backup.ts`, the import/export handlers and their tests. It also fixes a README sentence that was asked for yesterday and not written.
 
 ## Context
 
-State at the end of Day 16 (implemented by Erin):
+State at the end of Day 17 (implemented by Creed):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (178 tests, 11 files) and `npm run build` pass. I ran both.
-- `src/scheduler.ts` exports `addDays(day, n)` and `daysBetween(a, b)` on `YYYY-MM-DD` strings; `src/app.ts` uses `todayString(new Date())` for "today".
-- `src/storage.ts` guards every `localStorage` access with `read()`/`write()` and has a `parseObject(raw)` helper and an `isCount(value)` check. Existing keys: `fc.deckText`, `fc.states`, `fc.daily` (`{ day, newSeen }`, today's new-card counter), `fc.settings`.
-- `src/app.ts`, inside `init()`:
-  - `grade(value)` pushes a snapshot `{ session, states, newSeen, grade }` onto `history`, then saves the new states. `undo()` pops a snapshot and restores `states` and `newSeen` from it.
-  - `renderSummary()` writes `#summary`, then calls `renderForecast()`, `renderOrphans()` and `renderCardList()`. `renderCard()` fills the complete screen (`#session-summary`, `#next-review`) when the session ends.
-  - `plural(n, word)` helper exists.
-- `index.html` deck view, in order: textarea, three `.actions` rows, `#summary`, `#errors`, `section#forecast`, `div#orphans`, `details#card-list`.
-- `tests/ui.test.ts` has `boot()`, `click(id)`, `key(k)`, `$()`. The forecast tests show how to review all 10 sample cards (`click('load'); click('start');` then `key(' '); key('3');` ten times, then `click('done')`).
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (192 tests, 12 files) and `npm run build` pass. I ran both.
+- `src/activity.ts` (pure): `type Activity = Record<string, number>`, `addGrade`, `streak`.
+- `src/storage.ts`: `loadActivity()` reads `fc.activity`, keeps only entries whose key matches `/^\d{4}-\d{2}-\d{2}$/` and whose value is a positive integer (it uses the private helpers `parseObject` and `isCount`). `saveActivity(activity)` writes it.
+- `src/backup.ts`: `createBackup(deckText, states, today)` returns pretty-printed JSON `{ format: 'telefone-sem-fio-backup', version: 1, exportedAt, deckText, states }`. `parseBackup(json)` returns `{ ok: true, deckText, states, skipped }` or `{ ok: false, error }`. It rejects any `version` other than 1.
+- `src/app.ts`, inside `init()`: `let activity: Activity` is loaded at startup. `exportBackup()` calls `createBackup(loadDeckText() ?? '', states, today)`. `importBackup(file)` parses, asks `confirm('Replace your current deck and progress with this backup?')`, then sets `states`, saves deck text and states, sets `importNote` and calls `loadDeck(...)`. `loadDeck` → `renderSummary()` → `renderActivity()`.
+- `tests/backup.test.ts` has a `make(o)` helper that builds a version 1 backup with extra fields. Its "round trips" test uses `toEqual` on the full result object.
+- `tests/ui.test.ts`: the `describe('activity', …)` block has a test, "is not changed by importing a backup", which imports a backup **with no `activity` field** and expects `fc.activity` to be unchanged. That stays true under this spec and must keep passing as it is.
+- README, "Backup" section, currently says that the activity record is not included in backups. That becomes false today.
+- README omission from Day 17: the spec asked for a sentence in the main description saying that the deck view shows how many grades you gave today and the streak, and that Undo takes a grade back from the count. It was not written (only the Backup line was added).
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure functions (new file `src/activity.ts`)
+### 1. Validation moves into `src/activity.ts`
+
+Add a pure function and make `loadActivity()` use it, so the same rule applies to storage and to backups:
 
 ```ts
-/** Grades given per calendar day, keyed by `YYYY-MM-DD`. Days with no grades are absent. */
-export type Activity = Record<string, number>;
-
-/** A copy of `activity` with `day`'s count increased by 1. Pure. */
-export function addGrade(activity: Activity, day: string): Activity
-
-/** Days in a row with at least one grade, ending today; if today has none, ending yesterday. 0 if neither has any. Pure. */
-export function streak(activity: Activity, today: string): number
+/** Keeps only entries whose key is YYYY-MM-DD and whose value is a positive integer. Anything that is not a plain object gives {}. Pure. */
+export function cleanActivity(data: unknown): Activity
 ```
 
-- `streak` example: grades on 2026-12-24, 12-25 and 12-26 → `streak(a, '2026-12-26')` is 3, `streak(a, '2026-12-27')` is 3 (today has none yet, the run ending yesterday counts), `streak(a, '2026-12-28')` is 0.
-- A day with count 0 (should not happen, but may come from storage) breaks the streak like a missing day.
-- Use `addDays` from `scheduler.ts`. No DOM, no storage, no `Date`. Neither function mutates its input.
+- Arrays, `null`, strings and numbers give `{}`.
+- Skip a `__proto__` key (the key regex already rejects it, but keep the result a plain object built with `Object.fromEntries` or similar, as now).
+- `loadActivity()` becomes: parse the raw string (missing or invalid JSON → `{}`), then `cleanActivity(...)`. Its behaviour must not change: all existing storage tests keep passing unchanged.
 
-### 2. Storage (`src/storage.ts`)
+### 2. Backup format (`src/backup.ts`)
 
-Add, using the existing `read`/`write`/`parseObject`/`isCount` helpers:
+- `createBackup(deckText, states, today, activity)`: the new fourth parameter is an `Activity`. Output adds an `activity` field after `states`: `{ format, version: 1, exportedAt, deckText, states, activity }`. **`version` stays 1.** Files exported before today have no `activity` field and are still valid version 1 backups.
+- `parseBackup(json)`: the success result gains `activity: Activity | null`:
+  - field **absent** → `null` (an older backup: it says nothing about history);
+  - field present → `cleanActivity(obj.activity)` (bad entries silently dropped, a non-object gives `{}`). Dropped activity entries are **not** counted in `skipped`, which keeps counting card states only.
+- Everything else in `parseBackup` stays as it is (errors, messages, states handling).
 
-```ts
-/** Missing or corrupt data gives {}; entries whose key is not YYYY-MM-DD or whose value is not a positive integer are skipped. */
-export function loadActivity(): Activity
-export function saveActivity(activity: Activity): void
-```
+### 3. Behaviour (`src/app.ts`)
 
-- New key: `fc.activity`, stored as the plain JSON object (for example `{"2026-12-26":12}`).
-- Do not change any existing function or key.
+- `exportBackup()` passes the current `activity` to `createBackup`.
+- `importBackup(file)`, after the user confirms:
+  - if `result.activity !== null`: `activity = result.activity` and `saveActivity(activity)`;
+  - if `result.activity === null`: `activity` and `fc.activity` are left unchanged.
+  - Do this before `loadDeck(...)`, so the re-render shows the imported numbers.
+- The confirm text, the `importNote` text (`Backup imported (N states, K skipped).`) and everything else in import/export stay the same.
+- If the user cancels the confirm, nothing changes (as now).
 
-### 3. Markup (`index.html`)
+### 4. README.md
 
-Directly after `#summary` (before `#errors`), add:
+- In the main description (the paragraph that describes the deck summary, the forecast and Undo), add one or two sentences: the deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`); Undo also takes the grade back from today's count.
+- In **Backup**: say that the backup also contains the per-day review counts behind "Reviewed today" and the streak; importing a backup that has them replaces the current ones, and a backup made before they were included leaves them unchanged. The **New cards per day** setting and the daily new-card counter are still not included. Remove or rewrite the line that says activity is not included.
+- Describe only what exists. Keep the links at the bottom.
 
-```html
-<p id="activity" hidden></p>
-```
+### 5. Tests
 
-Nothing else in the markup changes.
+Existing tests keep their expected values, with **one allowed exception**: in `tests/backup.test.ts`, the "round trips" test may change to pass an activity to `createBackup` and to expect the `activity` field in the result. Say so in `DEVIATIONS.md` only if you change any other existing expected value.
 
-### 4. Behaviour (`src/app.ts`)
+In `tests/activity.test.ts`:
 
-- Load `activity` with `loadActivity()` at startup, next to `states`.
-- In `grade(value)`, only when the grade was actually applied (after the existing `result.session === session` early return): add `activity` to the snapshot pushed onto `history`, then `activity = addGrade(activity, day)` and `saveActivity(activity)`. Every applied grade counts, including a second grade of a card that came back after "Again".
-- In `undo()`, restore `activity` from the snapshot and `saveActivity(activity)`.
-- New `renderActivity()`, called from `renderSummary()` (next to `renderForecast()`):
-  - `today = todayString(new Date())`, `n = activity[today] ?? 0`, `s = streak(activity, today)`.
-  - If `n === 0 && s === 0`: `#activity` is hidden.
-  - Otherwise shown, `textContent` = `` `Reviewed today: ${n}.` `` followed by `` ` Streak: ${plural(s, 'day')}.` `` when `s >= 2`. Examples: `Reviewed today: 11.` · `Reviewed today: 11. Streak: 3 days.` · `Reviewed today: 0. Streak: 4 days.` (studied the last four days, not yet today).
-  - `#activity` is shown even when the deck is empty, as long as the rule above says so. (It describes the learner, not the deck.)
-- At startup, `renderSummary()` only runs when a saved deck exists, and `showDeckView()` only calls it when `cards.length > 0`. So also call `renderActivity()` directly: once at the end of `init()` (after the saved deck is loaded or not), and in `showDeckView()` regardless of `cards.length`. Do **not** make `renderSummary()` run in new situations: that would change what `#summary` says in existing cases.
-- Importing a backup does not change `activity`. Exporting does not include it.
-- The complete screen does not change.
+1. `cleanActivity` with `{"bad-key": 3, "2026-12-26": -1, "2026-12-25": 1.5, "2026-12-24": 2, "2026-12-23": 0}` gives `{"2026-12-24": 2}`.
+2. `cleanActivity` of `null`, `[]`, `"x"`, `5` and `undefined` gives `{}`.
+3. `cleanActivity` does not mutate its input.
 
-### 5. CSS
+In `tests/backup.test.ts`:
 
-None needed. If you add any, only for `#activity`, and say so in `DEVIATIONS.md`.
+4. Round trip: `createBackup(text, states, day, { '2026-12-20': 4 })` then `parseBackup` gives that activity back.
+5. A backup with no `activity` field parses with `activity: null`.
+6. A backup with `activity: [1]`, `activity: "x"` or `activity: null` parses as ok with `activity: {}`.
+7. Bad activity entries are dropped and do not change `skipped` (e.g. `states: {}` and `activity: { "x": 1, "2026-12-20": 2 }` → `skipped: 0`, `activity: { "2026-12-20": 2 }`).
+8. The created JSON contains `"version": 1`.
 
-### 6. Tests
+In `tests/ui.test.ts` (inside the existing `describe('activity', …)` block, or a new block next to it):
 
-Existing tests keep their expected values.
-
-New file `tests/activity.test.ts`:
-
-1. `addGrade({}, d)` gives `{ [d]: 1 }`; adding again gives 2; the input object is unchanged.
-2. `streak` with the three-day example above: 3, 3 and 0 for the three "today" values.
-3. `streak({}, today)` is 0; a single grade today gives 1; a single grade yesterday gives 1.
-4. A gap breaks the run: grades on days -3, -2 and 0 (relative to today) give 1.
-5. A stored 0 breaks the run like a missing day.
-
-Storage tests (in `tests/storage.test.ts`):
-
-6. `saveActivity` then `loadActivity` round-trips.
-7. Corrupt JSON, an array, or a non-object gives `{}`; entries like `{"bad-key": 3, "2026-12-26": -1, "2026-12-25": 1.5, "2026-12-24": 2}` load as `{"2026-12-24": 2}`.
-
-UI tests (new `describe('activity', …)` block in `tests/ui.test.ts`):
-
-8. Fresh boot with nothing stored: `#activity` is hidden.
-9. After reviewing all 10 sample cards with Good and returning to the deck: `#activity` reads `Reviewed today: 10.` and `fc.activity` holds `{ [today]: 10 }`.
-10. Grading one card, then pressing Undo: saved `fc.activity` goes back to what it was before the grade (absent today → no entry for today, or `{}`).
-11. An "Again" counts: start a review, grade the first card `1`, then grade every remaining card (including the requeued one) `3` until complete; return to deck: the count is 11.
-12. Streak: with `fc.activity` set before `boot()` to one grade on each of the previous three days (use `addDays(today, -1)`, `-2`, `-3`) and the sample deck: `#activity` reads `Reviewed today: 0. Streak: 3 days.`; after grading one card and returning to the deck it reads `Reviewed today: 1. Streak: 4 days.`
-13. Importing a valid backup (as the existing import tests do) leaves saved `fc.activity` unchanged.
+9. Export includes activity: with `fc.activity` set before `boot()` to `{ [today]: 3 }`, clicking **Export backup** produces a file whose parsed JSON has `activity` equal to `{ [today]: 3 }`. No existing UI test captures the export, so stub `URL.createObjectURL` (and `URL.revokeObjectURL`) with `vi.stubGlobal` or by assigning on `URL`, capture the `Blob` argument, read it with `await blob.text()`, and restore the stubs afterwards. If jsdom's `Blob` has no `text()`, read it with `FileReader` or `new Response(blob).text()`.
+10. Import with activity replaces it: `fc.activity` set before `boot()` to `{ '2026-01-01': 3 }`; import a valid backup (as the existing import tests do) with `activity: { [addDays(today, -1)]: 2, [addDays(today, -2)]: 1 }`, confirm → saved `fc.activity` equals that object and `#activity` reads `Reviewed today: 0. Streak: 2 days.`
+11. Cancelling the confirm leaves `fc.activity` unchanged even when the backup has an `activity` field.
+12. The existing "is not changed by importing a backup" test (backup without `activity`) still passes unchanged.
 
 All tests must pass with `npm test`.
 
-### 7. README.md
-
-Add one or two sentences where the summary and forecast are described: the deck view shows how many grades you gave today and, from two days on, how many days in a row you have studied; Undo takes a grade back from the count too. In the **Backup** section, add that this activity record, like the new-cards setting, is kept in the browser and not included in backups. Describe only what exists. Keep the links at the bottom.
-
-### 8. DEVIATIONS.md
+### 6. DEVIATIONS.md
 
 As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 178 tests; no existing expected values changed.
+1. `npm test` passes with more than 192 tests; no existing expected value changed except the allowed "round trips" test.
 2. `npm run build` succeeds with no TypeScript errors.
-3. Every applied grade increases today's count in `fc.activity` by one; Undo restores the previous value.
-4. `#activity` shows today's count and, for runs of 2+ days, the streak, with the exact texts above; it is hidden when there is neither.
-5. `#summary` text, the complete screen, the backup format and import/export behaviour are unchanged.
-6. No text is inserted with `innerHTML`.
-7. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/backup.ts`, `src/parser.ts`, `src/overview.ts`, `src/edit.ts`, `src/forecast.ts` and `src/orphans.ts` are unchanged. `src/activity.ts` is pure.
-8. Ids, `CardState`, existing storage keys, scheduling and `package.json` dependencies are unchanged.
+3. An exported backup contains `version: 1` and an `activity` object equal to the saved `fc.activity`.
+4. Importing a backup with `activity` replaces `fc.activity` and the displayed line; importing one without it leaves both unchanged; cancelling changes nothing.
+5. Old backups (no `activity` field) still import exactly as before.
+6. `loadActivity()` behaves exactly as on Day 17 (existing storage tests unchanged and passing) and uses `cleanActivity`.
+7. `src/activity.ts` and `src/backup.ts` remain pure (no DOM, no storage, no `Date`).
+8. README describes "Reviewed today"/streak in the main description and the new backup contents in **Backup**; no sentence says activity is excluded from backups.
+9. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/parser.ts`, `src/overview.ts`, `src/edit.ts`, `src/forecast.ts`, `src/orphans.ts` and `index.html` are unchanged. No new runtime or dev dependencies.
 
 ## Out of scope
 
-- Per-grade breakdowns (Again/Hard/Good/Easy) over time, retention rates, charts, calendars or heatmaps.
-- Daily goals, reminders, notifications.
-- Including activity in backups or changing the backup format.
-- Pruning old activity entries.
-- Any change to the review screen, the complete screen, the Cards list, the forecast, the orphans block or the keyboard handler.
+- Including the **New cards per day** setting or the daily new-card counter in backups.
+- Bumping the backup `version`, or merging activity from a backup with the current one (import replaces, or leaves it alone when absent).
+- Any change to how activity is counted, displayed, or to the streak rule.
+- Any change to the confirm text, the import note, the export filename, or the deck/review/complete screens.
+- Refactors outside the files named above.
 
 ## Response to deviations
 
-Erin made one deviation: the fallback focus fix was applied in `deleteListCard()` as well as in `focusListRow()`. **I agree.** My predecessor's spec named only `focusListRow`, but the delete handler has its own `(… : cardFilter).focus()` fallback at its end, and that is the path the last-card deletion actually takes. Without the second change, test 11 could not have passed. The same one-line rule (`cardList.hidden ? deckText : cardFilter`) is used in both places, which is consistent.
+Creed wrote "None." and noted no CSS changes. **Mostly agreed, with one undeclared omission.** The code matches the spec closely: `src/activity.ts` is pure and correct (I checked the streak loop against the 3/3/0 example), `loadActivity` filters exactly as asked, `grade()` snapshots and counts only applied grades, `undo()` restores and saves, `renderActivity()` is called from `renderSummary()`, from `showDeckView()` regardless of deck size, and at the end of `init()`, without making `renderSummary()` run in new cases. All 13 requested tests exist and pass; `npm test` (192) and `npm run build` pass; I ran both.
 
-What I checked: `src/orphans.ts` is pure and returns the same object when nothing is orphaned; `renderOrphans()` hides the block for an empty deck or zero orphans and disables the button when dirty; `forgetOrphans()` re-checks dirtiness and the count before asking, uses the exact confirm text, saves, re-renders and focuses `#deck-text`. All 11 requested tests exist; `npm test` (178) and `npm run build` pass.
+The omission: Requirement 7 asked for a sentence in the main README description about "Reviewed today", the streak and Undo. Only the Backup line was added. That is a missed requirement and should have been listed in `DEVIATIONS.md`. Today's Requirement 4 fixes it; nothing else needs to be done about it.
 
-Nitpicks, not deviations, leave them alone: test 11 lives in the new `orphans` block instead of the `card list delete` block the spec named; and `renderOrphans()` repeats the dirty check inline instead of sharing it with `renderSummary()`.
-
-— Leslie, Architect, Day 16
+— Laverne, Architect, Day 17

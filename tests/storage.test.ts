@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadNewPerDay, loadNewSeen, saveNewPerDay, saveNewSeen } from '../src/storage';
+import { loadActivity, saveActivity, loadNewPerDay, loadNewSeen, saveNewPerDay, saveNewSeen } from '../src/storage';
 
 beforeEach(() => localStorage.clear());
 
@@ -41,5 +41,25 @@ describe('fc.settings', () => {
     expect(loadNewPerDay()).toBe(0);
     saveNewPerDay(7);
     expect(loadNewPerDay()).toBe(7);
+  });
+});
+
+describe('fc.activity', () => {
+  it('round-trips', () => {
+    saveActivity({ '2026-12-26': 12 });
+    expect(loadActivity()).toEqual({ '2026-12-26': 12 });
+    expect(JSON.parse(localStorage.getItem('fc.activity')!)).toEqual({ '2026-12-26': 12 });
+  });
+  it('gives an empty object for corrupt data', () => {
+    expect(loadActivity()).toEqual({});
+    for (const bad of ['nope', '[1]', '5', 'null']) {
+      localStorage.setItem('fc.activity', bad);
+      expect(loadActivity()).toEqual({});
+    }
+  });
+  it('skips invalid entries', () => {
+    const raw = { 'bad-key': 3, '2026-12-26': -1, '2026-12-25': 1.5, '2026-12-24': 2, '2026-12-23': 0 };
+    localStorage.setItem('fc.activity', JSON.stringify(raw));
+    expect(loadActivity()).toEqual({ '2026-12-24': 2 });
   });
 });
