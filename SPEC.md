@@ -2,94 +2,99 @@
 
 ## Day
 
-Spec for Day 18 of 30.
+Spec for Day 19 of 30.
 
 ## Goal
 
-Make **Export backup** save the study history as well, so that a backup restores all of the learner's progress.
+Add an opt-in **Shuffle** setting that presents the cards of a review session in random order.
 
-Since Day 17 the app keeps a per-day count of grades (`fc.activity`), which drives "Reviewed today" and the streak. Unlike the schedule, that history cannot be rebuilt once it is gone, and right now it is the one piece of progress a backup leaves out. A learner who moves to a new browser with a backup gets their cards and schedule back but loses their streak. The README calls backups the way to keep progress safe, so they should hold all of it.
+Today a session always shows the due cards in deck order: all due reviews first, in the order of their lines, then the new cards, in the order of their lines. A learner who studies a list (capitals, vocabulary, verb forms) ends up remembering the position of a card and its neighbours instead of the card. Random order is the usual remedy in spaced-repetition tools, and it is the most direct improvement to *how well* the app teaches that is still missing. It is a contained change: one small pure function, one checkbox, one storage key, one line in `startReview()`.
 
-This is a small, contained change to `backup.ts`, the import/export handlers and their tests. It also fixes a README sentence that was asked for yesterday and not written.
+The setting is **off by default**, so the current behaviour (and every existing test that relies on deck order) stays exactly as it is.
 
 ## Context
 
-State at the end of Day 17 (implemented by Creed):
+State at the end of Day 18 (implemented by Meredith):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (192 tests, 12 files) and `npm run build` pass. I ran both.
-- `src/activity.ts` (pure): `type Activity = Record<string, number>`, `addGrade`, `streak`.
-- `src/storage.ts`: `loadActivity()` reads `fc.activity`, keeps only entries whose key matches `/^\d{4}-\d{2}-\d{2}$/` and whose value is a positive integer (it uses the private helpers `parseObject` and `isCount`). `saveActivity(activity)` writes it.
-- `src/backup.ts`: `createBackup(deckText, states, today)` returns pretty-printed JSON `{ format: 'telefone-sem-fio-backup', version: 1, exportedAt, deckText, states }`. `parseBackup(json)` returns `{ ok: true, deckText, states, skipped }` or `{ ok: false, error }`. It rejects any `version` other than 1.
-- `src/app.ts`, inside `init()`: `let activity: Activity` is loaded at startup. `exportBackup()` calls `createBackup(loadDeckText() ?? '', states, today)`. `importBackup(file)` parses, asks `confirm('Replace your current deck and progress with this backup?')`, then sets `states`, saves deck text and states, sets `importNote` and calls `loadDeck(...)`. `loadDeck` → `renderSummary()` → `renderActivity()`.
-- `tests/backup.test.ts` has a `make(o)` helper that builds a version 1 backup with extra fields. Its "round trips" test uses `toEqual` on the full result object.
-- `tests/ui.test.ts`: the `describe('activity', …)` block has a test, "is not changed by importing a backup", which imports a backup **with no `activity` field** and expects `fc.activity` to be unchanged. That stays true under this spec and must keep passing as it is.
-- README, "Backup" section, currently says that the activity record is not included in backups. That becomes false today.
-- README omission from Day 17: the spec asked for a sentence in the main description saying that the deck view shows how many grades you gave today and the streak, and that Undo takes a grade back from the count. It was not written (only the Backup line was added).
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (203 tests, 12 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test.
+- `src/app.ts`, inside `init()`, `startReview()`:
+  ```ts
+  const { review, fresh } = selection();
+  const due = [...review, ...fresh];
+  ...
+  session = createSession(due);
+  ```
+  `createSession(cards)` copies the array into `session.queue`. A card graded **Again** is pushed to the end of the queue once (`gradeCurrent` in `src/session.ts`); Undo restores whole snapshots of the session, so it does not depend on order.
+- `src/storage.ts`: settings live in `fc.settings` as `{ newPerDay }`, and `saveNewPerDay` **overwrites the whole object**. So the new setting must use its own key (see Requirement 2), not a field in `fc.settings`.
+- `index.html`, deck view, has an `.actions` div with the **New cards per day** label and number input (`#new-per-day`). The new checkbox goes next to it.
+- `tests/ui.test.ts` boots the app with `boot()`, clears `localStorage` in `beforeEach`, and drives it with `click(id)` and `key(k)`. The sample deck has 10 cards.
+- README: the **Backup** section says the New cards per day setting and the daily counter are not included in backups.
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Validation moves into `src/activity.ts`
-
-Add a pure function and make `loadActivity()` use it, so the same rule applies to storage and to backups:
+### 1. Pure shuffle (`src/shuffle.ts`, new file)
 
 ```ts
-/** Keeps only entries whose key is YYYY-MM-DD and whose value is a positive integer. Anything that is not a plain object gives {}. Pure. */
-export function cleanActivity(data: unknown): Activity
+/** A new array with the items of `items` in random order (Fisher–Yates). `random` returns numbers in [0, 1), like Math.random. Does not modify `items`. Pure apart from calling `random`. */
+export function shuffle<T>(items: readonly T[], random: () => number): T[]
 ```
 
-- Arrays, `null`, strings and numbers give `{}`.
-- Skip a `__proto__` key (the key regex already rejects it, but keep the result a plain object built with `Object.fromEntries` or similar, as now).
-- `loadActivity()` becomes: parse the raw string (missing or invalid JSON → `{}`), then `cleanActivity(...)`. Its behaviour must not change: all existing storage tests keep passing unchanged.
+- Standard Fisher–Yates: for `i` from `length - 1` down to `1`, pick `j = Math.floor(random() * (i + 1))` and swap `i` and `j`.
+- Guard against a `random` that returns `1` or more (or a negative number): clamp `j` into `0..i`.
+- Empty and one-item arrays give a copy without calling `random` more than needed (zero calls for both is fine).
+- No `Math.random`, DOM or storage inside this file.
 
-### 2. Backup format (`src/backup.ts`)
+### 2. Storage (`src/storage.ts`)
 
-- `createBackup(deckText, states, today, activity)`: the new fourth parameter is an `Activity`. Output adds an `activity` field after `states`: `{ format, version: 1, exportedAt, deckText, states, activity }`. **`version` stays 1.** Files exported before today have no `activity` field and are still valid version 1 backups.
-- `parseBackup(json)`: the success result gains `activity: Activity | null`:
-  - field **absent** → `null` (an older backup: it says nothing about history);
-  - field present → `cleanActivity(obj.activity)` (bad entries silently dropped, a non-object gives `{}`). Dropped activity entries are **not** counted in `skipped`, which keeps counting card states only.
-- Everything else in `parseBackup` stays as it is (errors, messages, states handling).
+- New key `fc.shuffle`, stored as JSON `true` or `false`.
+- `loadShuffle(): boolean` — `true` only if the stored value parses to exactly `true`; missing, invalid JSON or anything else gives `false`.
+- `saveShuffle(on: boolean): void`.
+- Do not change `fc.settings`, `loadNewPerDay` or `saveNewPerDay`.
 
-### 3. Behaviour (`src/app.ts`)
+### 3. UI (`index.html`, `src/app.ts`)
 
-- `exportBackup()` passes the current `activity` to `createBackup`.
-- `importBackup(file)`, after the user confirms:
-  - if `result.activity !== null`: `activity = result.activity` and `saveActivity(activity)`;
-  - if `result.activity === null`: `activity` and `fc.activity` are left unchanged.
-  - Do this before `loadDeck(...)`, so the re-render shows the imported numbers.
-- The confirm text, the `importNote` text (`Backup imported (N states, K skipped).`) and everything else in import/export stay the same.
-- If the user cancels the confirm, nothing changes (as now).
+- In the deck view, in the same `.actions` div as **New cards per day** (after the number input), add:
+  ```html
+  <label><input type="checkbox" id="shuffle" /> Shuffle</label>
+  ```
+- At startup the checkbox reflects `loadShuffle()`.
+- On `change`, save the checkbox state with `saveShuffle`. Nothing else re-renders (the summary does not change: shuffling does not change what is due).
+- In `startReview()`, when shuffle is on, the session is created from `shuffle([...review, ...fresh], Math.random)`; when off, from `[...review, ...fresh]` exactly as now. Read the setting at the moment **Start review** is pressed (the in-memory value kept in sync with the checkbox is fine).
+- Only the initial order changes. The Again re-queue (once, to the end), Undo, Edit (`E`), the remaining count, the grade previews and the complete screen behave as now.
+- Shuffling mixes review and new cards together. The set of cards in the session is the same as without shuffle (same new-card limit).
 
 ### 4. README.md
 
-- In the main description (the paragraph that describes the deck summary, the forecast and Undo), add one or two sentences: the deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`); Undo also takes the grade back from today's count.
-- In **Backup**: say that the backup also contains the per-day review counts behind "Reviewed today" and the streak; importing a backup that has them replaces the current ones, and a backup made before they were included leaves them unchanged. The **New cards per day** setting and the daily new-card counter are still not included. Remove or rewrite the line that says activity is not included.
+- In the paragraph about **New cards per day**, or right after the review keys, add one sentence: ticking **Shuffle** presents the session's cards in random order instead of deck order (reviews and new cards mixed); it is off by default and remembered in the browser.
+- In **Backup**, extend the line about settings not included in backups so it also names the **Shuffle** setting.
 - Describe only what exists. Keep the links at the bottom.
 
 ### 5. Tests
 
-Existing tests keep their expected values, with **one allowed exception**: in `tests/backup.test.ts`, the "round trips" test may change to pass an activity to `createBackup` and to expect the `activity` field in the result. Say so in `DEVIATIONS.md` only if you change any other existing expected value.
+Existing tests keep their expected values. Say so in `DEVIATIONS.md` if you change any.
 
-In `tests/activity.test.ts`:
+New `tests/shuffle.test.ts`:
 
-1. `cleanActivity` with `{"bad-key": 3, "2026-12-26": -1, "2026-12-25": 1.5, "2026-12-24": 2, "2026-12-23": 0}` gives `{"2026-12-24": 2}`.
-2. `cleanActivity` of `null`, `[]`, `"x"`, `5` and `undefined` gives `{}`.
-3. `cleanActivity` does not mutate its input.
+1. With a deterministic `random` (for example a function returning values from a fixed list, or a small seeded LCG written in the test), the result is a permutation of the input: same length, same items (sort both and compare).
+2. The input array is not modified.
+3. A `random` that always returns `0` gives a known, fixed order; compute it by hand for `[1, 2, 3, 4]` and assert it exactly (with `j = 0` every step: `[2, 3, 4, 1]`; check this by hand when you write the test and use whatever the algorithm in Requirement 1 really gives).
+4. A `random` that returns `0.9999999` leaves `[1, 2, 3, 4]` unchanged (j = i every step).
+5. A `random` that returns `1` or `-0.5` does not throw and still gives a permutation (the clamp).
+6. `[]` gives `[]` and `['a']` gives `['a']`, each a new array (`not.toBe` the input).
 
-In `tests/backup.test.ts`:
+In `tests/storage.test.ts`:
 
-4. Round trip: `createBackup(text, states, day, { '2026-12-20': 4 })` then `parseBackup` gives that activity back.
-5. A backup with no `activity` field parses with `activity: null`.
-6. A backup with `activity: [1]`, `activity: "x"` or `activity: null` parses as ok with `activity: {}`.
-7. Bad activity entries are dropped and do not change `skipped` (e.g. `states: {}` and `activity: { "x": 1, "2026-12-20": 2 }` → `skipped: 0`, `activity: { "2026-12-20": 2 }`).
-8. The created JSON contains `"version": 1`.
+7. `loadShuffle()` is `false` when the key is missing, when it holds invalid JSON, and when it holds `"true"` (the JSON string) or `1`.
+8. `saveShuffle(true)` then `loadShuffle()` is `true`; `saveShuffle(false)` then `loadShuffle()` is `false`.
 
-In `tests/ui.test.ts` (inside the existing `describe('activity', …)` block, or a new block next to it):
+In `tests/ui.test.ts` (a new `describe('shuffle', …)` block):
 
-9. Export includes activity: with `fc.activity` set before `boot()` to `{ [today]: 3 }`, clicking **Export backup** produces a file whose parsed JSON has `activity` equal to `{ [today]: 3 }`. No existing UI test captures the export, so stub `URL.createObjectURL` (and `URL.revokeObjectURL`) with `vi.stubGlobal` or by assigning on `URL`, capture the `Blob` argument, read it with `await blob.text()`, and restore the stubs afterwards. If jsdom's `Blob` has no `text()`, read it with `FileReader` or `new Response(blob).text()`.
-10. Import with activity replaces it: `fc.activity` set before `boot()` to `{ '2026-01-01': 3 }`; import a valid backup (as the existing import tests do) with `activity: { [addDays(today, -1)]: 2, [addDays(today, -2)]: 1 }`, confirm → saved `fc.activity` equals that object and `#activity` reads `Reviewed today: 0. Streak: 2 days.`
-11. Cancelling the confirm leaves `fc.activity` unchanged even when the backup has an `activity` field.
-12. The existing "is not changed by importing a backup" test (backup without `activity`) still passes unchanged.
+9. On a fresh boot the checkbox is unchecked, and a session shows the sample cards in deck order (the first front is the first sample card, as the existing tests already assume).
+10. Ticking the checkbox (set `checked = true` and dispatch `change`) saves `fc.shuffle` as `true`; after a new `boot()` the checkbox is checked.
+11. With shuffle on and `Math.random` stubbed (`vi.spyOn(Math, 'random').mockReturnValue(0)`, restored afterwards), the first front shown is **not** the first sample card, and grading through the whole session with `Space` + `3` shows each of the 10 sample fronts exactly once before the complete screen.
+12. With shuffle on, an **Again** still re-queues the card once at the end: grade the first card `1`, then the next 9 with `3`, and the 11th card shown is the first one.
+13. Unticking the checkbox restores deck order on the next **Start review**.
 
 All tests must pass with `npm test`.
 
@@ -99,28 +104,33 @@ As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 192 tests; no existing expected value changed except the allowed "round trips" test.
+1. `npm test` passes with more than 203 tests; no existing expected value changed.
 2. `npm run build` succeeds with no TypeScript errors.
-3. An exported backup contains `version: 1` and an `activity` object equal to the saved `fc.activity`.
-4. Importing a backup with `activity` replaces `fc.activity` and the displayed line; importing one without it leaves both unchanged; cancelling changes nothing.
-5. Old backups (no `activity` field) still import exactly as before.
-6. `loadActivity()` behaves exactly as on Day 17 (existing storage tests unchanged and passing) and uses `cleanActivity`.
-7. `src/activity.ts` and `src/backup.ts` remain pure (no DOM, no storage, no `Date`).
-8. README describes "Reviewed today"/streak in the main description and the new backup contents in **Backup**; no sentence says activity is excluded from backups.
-9. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/parser.ts`, `src/overview.ts`, `src/edit.ts`, `src/forecast.ts`, `src/orphans.ts` and `index.html` are unchanged. No new runtime or dev dependencies.
+3. With the checkbox unticked (the default), sessions are in exactly the same order as on Day 18.
+4. With it ticked, a session contains the same cards as without it, in an order produced by `shuffle(..., Math.random)`; Again, Undo and Edit still work.
+5. The setting survives a reload (`fc.shuffle`), and `fc.settings` is still `{ newPerDay }` only.
+6. `src/shuffle.ts` is pure apart from calling the `random` argument (no `Math.random`, no DOM, no storage, no `Date`).
+7. README mentions **Shuffle** in the description and in **Backup**'s list of settings not included in backups.
+8. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/parser.ts`, `src/overview.ts`, `src/edit.ts`, `src/forecast.ts`, `src/orphans.ts`, `src/activity.ts` and `src/backup.ts` are unchanged. No new runtime or dev dependencies.
 
 ## Out of scope
 
-- Including the **New cards per day** setting or the daily new-card counter in backups.
-- Bumping the backup `version`, or merging activity from a backup with the current one (import replaces, or leaves it alone when absent).
-- Any change to how activity is counted, displayed, or to the streak rule.
-- Any change to the confirm text, the import note, the export filename, or the deck/review/complete screens.
+- Including the Shuffle setting in backups, or any change to the backup format.
+- Shuffling the **Cards** list, the forecast or anything other than the initial session queue.
+- Seeded or reproducible shuffles in the UI, a "reshuffle" button, or changing the order in the middle of a session.
+- Any other ordering option (oldest due first, new cards first, etc.).
+- Changes to the scheduler, the new-card limit, the activity count or the streak.
 - Refactors outside the files named above.
 
 ## Response to deviations
 
-Creed wrote "None." and noted no CSS changes. **Mostly agreed, with one undeclared omission.** The code matches the spec closely: `src/activity.ts` is pure and correct (I checked the streak loop against the 3/3/0 example), `loadActivity` filters exactly as asked, `grade()` snapshots and counts only applied grades, `undo()` restores and saves, `renderActivity()` is called from `renderSummary()`, from `showDeckView()` regardless of deck size, and at the end of `init()`, without making `renderSummary()` run in new cases. All 13 requested tests exist and pass; `npm test` (192) and `npm run build` pass; I ran both.
+Meredith listed four items.
 
-The omission: Requirement 7 asked for a sentence in the main README description about "Reviewed today", the streak and Undo. Only the Backup line was added. That is a missed requirement and should have been listed in `DEVIATIONS.md`. Today's Requirement 4 fixes it; nothing else needs to be done about it.
+1. **Default `activity: Activity = {}` on `createBackup`.** Agreed, with a reservation. It kept the existing three-argument test call working without touching it, which respects "keep expected values". The cost is that a future caller that forgets the argument silently exports an empty history. `app.ts` passes it and a UI test now checks that an export contains the saved activity, so the risk is covered. Leave it as it is; nothing to do.
+2. **Reading the Blob with `FileReader`.** Agreed; the spec allowed it. The "Not implemented: navigation" message from jsdom is harmless.
+3. **Only the allowed "round trips" expected value changed.** Agreed; I checked the backup tests.
+4. **`npm install` was needed.** Agreed; `node_modules` is not part of the repository. Not a deviation.
 
-— Laverne, Architect, Day 17
+I also checked what was not listed: `cleanActivity` is used by both `loadActivity()` and `parseBackup`, an absent `activity` field gives `null` and leaves the current history alone, import saves activity before `loadDeck(...)`, both README items (including the one missed on Day 17) are written, and `npm test` (203) and `npm run build` pass. I ran both.
+
+— Barry, Architect, Day 18

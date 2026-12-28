@@ -1,13 +1,14 @@
+import { cleanActivity, type Activity } from './activity';
 import { isCardState, type States } from './scheduler';
 
 const FORMAT = 'telefone-sem-fio-backup';
 
 export type BackupResult =
-  | { ok: true; deckText: string; states: States; skipped: number }
+  | { ok: true; deckText: string; states: States; skipped: number; activity: Activity | null }
   | { ok: false; error: string };
 
-export function createBackup(deckText: string, states: States, today: string): string {
-  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }, null, 2);
+export function createBackup(deckText: string, states: States, today: string, activity: Activity = {}): string {
+  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states, activity }, null, 2);
 }
 
 export function parseBackup(json: string): BackupResult {
@@ -34,5 +35,6 @@ export function parseBackup(json: string): BackupResult {
       else skipped++;
     }
   }
-  return { ok: true, deckText: obj.deckText, states, skipped };
+  const activity = 'activity' in obj ? cleanActivity(obj.activity) : null;
+  return { ok: true, deckText: obj.deckText, states, skipped, activity };
 }
