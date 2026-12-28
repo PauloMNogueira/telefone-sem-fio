@@ -1162,4 +1162,68 @@ describe('activity', () => {
     expect(localStorage.getItem('fc.activity')).toBe(before);
     vi.unstubAllGlobals();
   });
+
+  const mkBackup = (extra: object) =>
+    JSON.stringify({
+      format: 'telefone-sem-fio-backup',
+      version: 1,
+      exportedAt: '2026-01-01',
+      deckText: 'q :: a',
+      states: {},
+      ...extra,
+    });
+  const doImport = (text: string) => {
+    const input = $('import-file') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File([text], 'x.json')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+  };
+
+  it('is included in an exported backup', async () => {
+    localStorage.setItem('fc.activity', JSON.stringify({ [today()]: 3 }));
+    await boot();
+    let blob: Blob | undefined;
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = ((b: Blob) => {
+      blob = b;
+      return 'blob:x';
+    }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = () => {};
+    try {
+      click('export');
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blob!);
+    });
+    expect(JSON.parse(text).activity).toEqual({ [today()]: 3 });
+  });
+
+  it('is replaced by importing a backup that has it', async () => {
+    localStorage.setItem('fc.activity', JSON.stringify({ '2026-01-01': 3 }));
+    await boot();
+    vi.stubGlobal('confirm', () => true);
+    const imported = { [addDays(today(), -1)]: 2, [addDays(today(), -2)]: 1 };
+    doImport(mkBackup({ activity: imported }));
+    await vi.waitFor(() => expect($('summary').textContent).toContain('Backup imported'));
+    expect(act()).toEqual(imported);
+    expect($('activity').textContent).toBe('Reviewed today: 0. Streak: 2 days.');
+    vi.unstubAllGlobals();
+  });
+
+  it('is unchanged when the import is cancelled', async () => {
+    const before = JSON.stringify({ '2026-01-01': 3 });
+    localStorage.setItem('fc.activity', before);
+    await boot();
+    const confirmSpy = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirmSpy);
+    doImport(mkBackup({ activity: { '2026-02-02': 9 } }));
+    await vi.waitFor(() => expect(confirmSpy).toHaveBeenCalled());
+    expect(localStorage.getItem('fc.activity')).toBe(before);
+    vi.unstubAllGlobals();
+  });
 });

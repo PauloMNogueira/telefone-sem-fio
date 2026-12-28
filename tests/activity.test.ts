@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { addGrade, streak } from '../src/activity';
+import { addGrade, cleanActivity, streak } from '../src/activity';
+
+describe('cleanActivity', () => {
+  it('keeps only valid entries', () => {
+    const input = { 'bad-key': 3, '2026-12-26': -1, '2026-12-25': 1.5, '2026-12-24': 2, '2026-12-23': 0 };
+    expect(cleanActivity(input)).toEqual({ '2026-12-24': 2 });
+  });
+
+  it('gives {} for non-objects', () => {
+    for (const v of [null, [], 'x', 5, undefined]) expect(cleanActivity(v)).toEqual({});
+  });
+
+  it('does not mutate its input', () => {
+    const input = { 'bad-key': 3, '2026-12-24': 2 };
+    cleanActivity(input);
+    expect(input).toEqual({ 'bad-key': 3, '2026-12-24': 2 });
+  });
+});
 
 describe('addGrade', () => {
   it('counts up without mutating', () => {

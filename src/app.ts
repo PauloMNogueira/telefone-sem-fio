@@ -458,7 +458,7 @@ export function init(): () => void {
 
   function exportBackup(): void {
     const today = todayString(new Date());
-    const json = createBackup(loadDeckText() ?? '', states, today);
+    const json = createBackup(loadDeckText() ?? '', states, today, activity);
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
@@ -480,6 +480,10 @@ export function init(): () => void {
     states = result.states;
     saveDeckText(result.deckText);
     saveStates(states);
+    if (result.activity !== null) {
+      activity = result.activity;
+      saveActivity(activity);
+    }
     deckText.value = result.deckText;
     importNote = ` Backup imported (${plural(Object.keys(states).length, 'state')}, ${result.skipped} skipped).`;
     loadDeck(result.deckText);

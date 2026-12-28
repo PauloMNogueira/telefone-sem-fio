@@ -11,7 +11,7 @@ npm install   # once
 npm start     # then open the address it prints
 ```
 
-Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer, `1`–`4` grade it, `E` edits the current card and `U` undoes. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). Once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted. **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer, `1`–`4` grade it, `E` edits the current card and `U` undoes. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). Once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted. The deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only; it also takes the grade back from today's count. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
 
 The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes. The editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. A **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents.
 
@@ -48,9 +48,9 @@ Brazil :: Brasília
 
 Your progress lives only in this browser's `localStorage`. Clearing site data or switching browser or machine loses it, so use the buttons under the deck:
 
-- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text and the schedule of every card.
-- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged). An invalid file shows an error and changes nothing.
-- The activity record behind "Reviewed today" is, like the new-cards setting, kept only in the browser and is not included in backups.
+- **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text, the schedule of every card and the per-day review counts behind "Reviewed today" and the streak.
+- **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged); the review counts are replaced too, unless the file was made before they were included, in which case the current ones stay. An invalid file shows an error and changes nothing.
+- The **New cards per day** setting and the daily new-card counter are kept only in the browser and are not included in backups.
 
 ## Links
 

@@ -7,8 +7,32 @@ const make = (o: object) =>
 
 describe('backup', () => {
   it('round trips', () => {
-    const r = parseBackup(createBackup('a :: b\n', { x: state }, '2026-01-01'));
-    expect(r).toEqual({ ok: true, deckText: 'a :: b\n', states: { x: state }, skipped: 0 });
+    const r = parseBackup(createBackup('a :: b\n', { x: state }, '2026-01-01', { '2026-12-20': 4 }));
+    expect(r).toEqual({ ok: true, deckText: 'a :: b\n', states: { x: state }, skipped: 0, activity: { '2026-12-20': 4 } });
+  });
+
+  it('round trips activity', () => {
+    const r = parseBackup(createBackup('t', {}, '2026-01-01', { '2026-12-20': 4 }));
+    expect(r).toMatchObject({ ok: true, activity: { '2026-12-20': 4 } });
+  });
+
+  it('gives null activity when the field is absent', () => {
+    expect(parseBackup(make({}))).toMatchObject({ ok: true, activity: null });
+  });
+
+  it('gives empty activity for a non-object field', () => {
+    for (const activity of [[1], 'x', null]) {
+      expect(parseBackup(make({ activity }))).toMatchObject({ ok: true, activity: {} });
+    }
+  });
+
+  it('drops bad activity entries without counting them as skipped', () => {
+    const r = parseBackup(make({ states: {}, activity: { x: 1, '2026-12-20': 2 } }));
+    expect(r).toMatchObject({ ok: true, skipped: 0, activity: { '2026-12-20': 2 } });
+  });
+
+  it('keeps version 1', () => {
+    expect(createBackup('', {}, '2026-01-01', {})).toContain('"version": 1');
   });
 
   it('is pretty printed', () => {
