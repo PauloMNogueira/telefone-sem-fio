@@ -1,0 +1,517 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "cat SPEC.md; ls; cat DEVIATIONS.md | head -30"}
+
+[tool_result] # SPEC.md
+
+## Day
+
+Spec for Day 18 of 30.
+
+## Goal
+
+Make **Export backup** save the study history as well, so that a backup restores all of the learner's progress.
+
+Since Day 17 the app keeps a per-day count of grades (`fc.activity`), which drives "Reviewed today" and the streak. Unlike the schedule, that history cannot be rebuilt once it is gone, and right now it is the one piece of progress a backup leaves out. A learner who moves to a new browser with a backup gets their cards and schedule back but loses their streak. The README calls backups the way to keep progress safe, so they should hold all of it.
+
+This is a small, contained change to `backup.ts`, the import/export handlers and their tests. It also fixes a README sentence that was asked for yesterday and not written.
+
+## Context
+
+State at the end of Day 17 (implemented by Creed):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (192 tests, 12 files) and `npm run build` pass. I ran both.
+- `src/activity.ts` (pure): `type Activity = Record<string, number>`, `addGrade`, `streak`.
+- `src/storage.ts`: `loadActivity()` reads `fc.activity`, keeps only entries whose key matches `/^\d{4}-\d{2}-\d{2}$/` and whose value is a positive integer (it uses the private helpers `parseObject` and `isCount`). `saveActivity(activity)` writes it.
+- `src/backup.ts`: `createBackup(deckText, states, today)` returns pretty-printed JSON `{ format: 'telefone-sem-fio-backup', version: 1, exportedAt, deckText, states }`. `parseBackup(json)` returns `{ ok: true, deckText, states, skipped }` or `{ ok: false, error }`. It rejects any `version` other than 1.
+- `src/app.ts`, inside `init()`: `let activity: Activity` is loaded at startup. `exportBackup()` calls `createBackup(loadDeckText() ?? '', states, today)`. `importBackup(file)` parses, asks `confirm('Replace your current deck and progress with this backup?')`, then sets `states`, saves deck text and states, sets `importNote` and calls `loadDeck(...)`. `loadDeck` → `renderSummary()` → `renderActivity()`.
+- `tests/backup.test.ts` has a `make(o)` helper that builds a version 1 backup with extra fields. Its "round trips" test uses `toEqual` on the full result object.
+- `tests/ui.test.ts`: the `describe('activity', …)` block has a test, "is not changed by importing a backup", which imports a backup **with no `activity` field** and expects `fc.activity` to be unchanged. That stays true under this spec and must keep passing as it is.
+- README, "Backup" section, currently says that the activity record is not included in backups. That becomes false today.
+- README omission from Day 17: the spec asked for a sentence in the main description saying that the deck view shows how many grades you gave today and the streak, and that Undo takes a grade back from the count. It was not written (only the Backup line was added).
+- The sandbox cannot open a local port. Rely on the jsdom tests.
+
+## Requirements
+
+### 1. Validation moves into `src/activity.ts`
+
+Add a pure function and make `loadActivity()` use it, so the same rule applies to storage and to backups:
+
+```ts
+/** Keeps only entries whose key is YYYY-MM-DD and whose value is a positive integer. Anything that is not a plain object gives {}. Pure. */
+export function cleanActivity(data: unknown): Activity
+```
+
+- Arrays, `null`, strings and numbers give `{}`.
+- Skip a `__proto__` key (the key regex already rejects it, but keep the result a plain object built with `Object.fromEntries` or similar, as now).
+- `loadActivity()` becomes: parse the raw string (missing or invalid JSON → `{}`), then `cleanActivity(...)`. Its behaviour must not change: all existing storage tests keep passing unchanged.
+
+### 2. Backup format (`src/backup.ts`)
+
+- `createBackup(deckText, states, today, activity)`: the new fourth parameter is an `Activity`. Output adds an `activity` field after `states`: `{ format, version: 1, exportedAt, deckText, states, activity }`. **`version` stays 1.** Files exported before to
+… [7206 chars truncated]
+
+[tool_use Bash] {"command": "cat src/activity.ts src/backup.ts; grep -n \"ctivity\\|Backup\" src/app.ts src/storage.ts; grep -n -i \"activity\\|Backup\\|Undo\" README.md; grep -n \"import\\|activity\" tests/ui.test.ts | head -60; sed -n 1,40p tests/backup.test.ts"}
+
+[tool_result] import { addDays } from './scheduler';
+
+/** Grades given per calendar day, keyed by `YYYY-MM-DD`. Days with no grades are absent. */
+export type Activity = Record<string, number>;
+
+/** A copy of `activity` with `day`'s count increased by 1. Pure. */
+export function addGrade(activity: Activity, day: string): Activity {
+  return { ...activity, [day]: (activity[day] ?? 0) + 1 };
+}
+
+/** Days in a row with at least one grade, ending today; if today has none, ending yesterday. 0 if neither has any. Pure. */
+export function streak(activity: Activity, today: string): number {
+  let day = (activity[today] ?? 0) > 0 ? today : addDays(today, -1);
+  let n = 0;
+  while ((activity[day] ?? 0) > 0) {
+    n++;
+    day = addDays(day, -1);
+  }
+  return n;
+}
+import { isCardState, type States } from './scheduler';
+
+const FORMAT = 'telefone-sem-fio-backup';
+
+export type BackupResult =
+  | { ok: true; deckText: string; states: States; skipped: number }
+  | { ok: false; error: string };
+
+export function createBackup(deckText: string, states: States, today: string): string {
+  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }, null, 2);
+}
+
+export function parseBackup(json: string): BackupResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return { ok: false, error: 'This file is not valid JSON.' };
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return { ok: false, error: 'This file is not a backup (expected a JSON object).' };
+  }
+  const obj = data as Record<string, unknown>;
+  if (obj.format !== FORMAT) return { ok: false, error: 'This file is not a Telefone sem fio backup.' };
+  if (obj.version !== 1) return { ok: false, error: 'Unsupported backup version.' };
+  if (typeof obj.deckText !== 'string') return { ok: false, error: 'The backup has no deck text.' };
+
+  const states: States = {};
+  let skipped = 0;
+  const raw = obj.states;
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    for (const [id, value] of Object.entries(raw)) {
+      if (id !== '__proto__' && isCardState(value)) states[id] = value;
+      else skipped++;
+    }
+  }
+  return { ok: true, deckText: obj.deckText, states, skipped };
+}
+src/app.ts:1:import { addGrade, streak, type Activity } from './activity';
+src/app.ts:6:  loadActivity,
+src/app.ts:11:  saveActivity,
+src/app.ts:21:import { createBackup, parseBackup } from './backup';
+src/app.ts:60:  const activityLine = element('activity');
+src/app.ts:96:  let activity: Activity = loadActivity();
+src/app.ts:102:  const history: { session: Session; states: States; newSeen: number; activity: Activity; grade: Grade }[] = [];
+src/app.ts:112:  function renderActivity(): void {
+src/app.ts:114:    const n = activity[today] ?? 0;
+src/app.ts:115:    const s = streak(activity, today);
+src/app.ts:116:    activityLine.hidden = n === 0 && s === 0;
+src/app.ts:117:    activityLine.textContent = `Reviewed today: ${n}.${s >= 2 ? ` Streak: ${plural(s, 'day')}.` : ''}`;
+src/app.ts:131:    renderActivity();
+src/app.ts:322:    renderActivity();
+src/app.ts:437:    history.push({ session, states, newSeen, activity, grade: value });
+src/app.ts:442:    activity = addGrade(activity, day);
+src/app.ts:443:    saveActivity(activity);
+src/app.ts:454:    activity = snapshot.activity;
+src/app.ts:455:    saveActivity(activity);
+src/app.ts:459:  function exportBackup(): void {
+src/app.ts:461:    const json = createBackup(loadDeckText() ?? '', states, today);
+src/app.ts:472:  async function importBackup(file: File): Promise<void> {
+src/app.ts:473:    const result = parseBackup(await file.text());
+src/app.ts:484:    importNote = ` Backup imported (${plural(Object.keys(states).length, 'state')}, ${result.skipped} skipped).`;
+src/app.ts:502:  exportButton.addEventListener('click', exportBackup);
+src/app.ts:507:    if (file) void importBackup(file);
+src/app.ts:576:  renderActivity();
+src/storage.ts:1:import type { Activity } from './activity';
+sr
+… [5970 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 60,110p src/storage.ts; sed -n 455,500p src/app.ts; sed -n 1,30p tests/ui.test.ts; sed -n 140,180p tests/ui.test.ts; sed -n 1086,1170p tests/ui.test.ts; head -5 tests/activity.test.ts; sed -n 45,56p README.md"}
+
+[tool_result]     if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+    return data as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/** New cards introduced today. Missing, invalid or stale (other day) data gives 0. */
+export function loadNewSeen(today: string): number {
+  const data = parseObject(read(DAILY_KEY));
+  return data && data.day === today && isCount(data.newSeen) ? data.newSeen : 0;
+}
+
+export function saveNewSeen(today: string, newSeen: number): void {
+  write(DAILY_KEY, JSON.stringify({ day: today, newSeen }));
+}
+
+/** Missing or invalid data gives the default of 20. */
+export function loadNewPerDay(): number {
+  const data = parseObject(read(SETTINGS_KEY));
+  return data && isCount(data.newPerDay) ? data.newPerDay : DEFAULT_NEW_PER_DAY;
+}
+
+export function saveNewPerDay(newPerDay: number): void {
+  write(SETTINGS_KEY, JSON.stringify({ newPerDay }));
+}
+
+const ACTIVITY_KEY = 'fc.activity';
+
+/** Missing or corrupt data gives {}; entries whose key is not YYYY-MM-DD or whose value is not a positive integer are skipped. */
+export function loadActivity(): Activity {
+  const data = parseObject(read(ACTIVITY_KEY));
+  if (!data) return {};
+  return Object.fromEntries(
+    Object.entries(data).filter(
+      (entry): entry is [string, number] =>
+        /^\d{4}-\d{2}-\d{2}$/.test(entry[0]) && isCount(entry[1]) && entry[1] > 0,
+    ),
+  );
+}
+
+export function saveActivity(activity: Activity): void {
+  write(ACTIVITY_KEY, JSON.stringify(activity));
+}
+    saveActivity(activity);
+    renderCard();
+  }
+
+  function exportBackup(): void {
+    const today = todayString(new Date());
+    const json = createBackup(loadDeckText() ?? '', states, today);
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `flashcards-backup-${today}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importBackup(file: File): Promise<void> {
+    const result = parseBackup(await file.text());
+    if (!result.ok) {
+      importNote = '';
+      summary.textContent = result.error;
+      return;
+    }
+    if (!confirm('Replace your current deck and progress with this backup?')) return;
+    states = result.states;
+    saveDeckText(result.deckText);
+    saveStates(states);
+    deckText.value = result.deckText;
+    importNote = ` Backup imported (${plural(Object.keys(states).length, 'state')}, ${result.skipped} skipped).`;
+    loadDeck(result.deckText);
+    importNote = '';
+  }
+
+  loadButton.addEventListener('click', () => {
+    importNote = '';
+    saveDeckText(deckText.value);
+    loadDeck(deckText.value);
+  });
+  newPerDayInput.addEventListener('change', () => {
+    const entered = newPerDayInput.value.trim() === '' ? NaN : Number(newPerDayInput.value);
+    if (Number.isFinite(entered)) newPerDay = Math.min(9999, Math.max(0, Math.floor(entered)));
+    newPerDayInput.value = String(newPerDay);
+    saveNewPerDay(newPerDay);
+    if (cards.length > 0) renderSummary();
+  });
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays, formatInterval, review, todayString } from '../src/scheduler';
+import html from '../index.html?raw';
+
+const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+let dispose: (() => void) | undefined;
+
+async function boot(): Promise<void> {
+  dispose?.();
+  document.body.innerHTML = body;
+  vi.resetModules();
+  const app = await import('../src/app');
+  dispose = app.init();
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const click = (id: string) => $(id).click();
+const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+… [5547 chars truncated]
+
+[thinking] 
+
+[tool_use bash] {"command": "true"}
+
+[tool_result ERROR] <tool_use_error>Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.</tool_use_error>
+
+[tool_use Bash] {"command": "python3 - <<'EOF'\nimport re\ndef sub(p,a,b):\n    s=open(p).read(); assert a in s,(p,a); open(p,'w').write(s.replace(a,b,1))\nsub('src/activity.ts',\"/** A copy\",\"\"\"/** Keeps only entries whose key is YYYY-MM-DD and whose value is a positive integer. Anything that is not a plain object gives {}. Pure. */\nexport function cleanActivity(data: unknown): Activity {\n  if (typeof data !== 'object' || data === null || Array.isArray(data)) return {};\n  return Object.fromEntries(\n    Object.entries(data).filter(\n      (entry): entry is [string, number] =>\n        /^\\\\d{4}-\\\\d{2}-\\\\d{2}$/.test(entry[0]) && typeof entry[1] === 'number' && Number.isInteger(entry[1]) && entry[1] > 0,\n    ),\n  );\n}\n\n/** A copy\"\"\")\nsub('src/storage.ts',\"\"\"  const data = parseObject(read(ACTIVITY_KEY));\n  if (!data) return {};\n  return Object.fromEntries(\n    Object.entries(data).filter(\n      (entry): entry is [string, number] =>\n        /^\\\\d{4}-\\\\d{2}-\\\\d{2}$/.test(entry[0]) && isCount(entry[1]) && entry[1] > 0,\n    ),\n  );\"\"\",\"\"\"  return cleanActivity(parseObject(read(ACTIVITY_KEY)));\"\"\")\nsub('src/storage.ts',\"import type { Activity } from './activity';\",\"import { cleanActivity, type Activity } from './activity';\")\nsub('src/backup.ts',\"import { isCardState\",\"import { cleanActivity, type Activity } from './activity';\\nimport { isCardState\")\nsub('src/backup.ts',\"states: States; skipped: number }\",\"states: States; skipped: number; activity: Activity | null }\")\nsub('src/backup.ts',\"today: string): string {\\n  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }\",\"today: string, activity: Activity = {}): string {\\n  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states, activity }\")\nsub('src/backup.ts',\"return { ok: true, deckText: obj.deckText, states, skipped };\",\"const activity = 'activity' in obj ? cleanActivity(obj.activity) : null;\\n  return { ok: true, deckText: obj.deckText, states, skipped, activity };\")\nsub('src/app.ts',\"states, today);\",\"states, today, activity);\")\nsub('src/app.ts',\"    saveStates(states);\\n    deckText.value = result.deckText;\",\"    saveStates(states);\\n    if (result.activity !== null) {\\n      activity = result.activity;\\n      saveActivity(activity);\\n    }\\n    deckText.value = result.deckText;\")\nsub('README.md',\"**Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only.\",\"The deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only; it also takes the grade back from today's count.\")\nsub('README.md',\"containing the saved deck text and the schedule of every card.\",\"containing the saved deck text, the schedule of every card and the per-day review counts behind \\\"Reviewed today\\\" and the streak.\")\nsub('README.md',\"(nothing is merged). An\",\"(nothing is merged); the review counts are replaced too, unless the file was made before they were included, in which case the current ones stay. An\")\nsub('README.md',\"- The activity record behind \\\"Reviewed today\\\" is, like the new-cards setting, kept only in the browser and is not included in backups.\",\"- The **New cards per day** setting and the daily new-card counter are kept only in the browser and are not included in backups.\")\nsub('tests/backup.test.ts',\"\"\"const r = parseBackup(createBackup('a :: b\\\\n', { x: state }, '2026-01-01'));\n    expect(r).toEqual({ ok: true, deckText: 'a :: b\\\\n', states: { x: state }, skipped: 0 });\"\"\",\"\"\"const r = parseBackup(createBackup('a :: b\\\\n', { x: state }, '2026-01-01', { '2026-12-20': 4 }));\n    expect(r).toEqual({ ok: true, deckText: 'a :: b\\\\n', states: { x: state },
+
+[tool_result ERROR] This Bash command contains multiple operations. The following part requires approval: python3 - <<'EOF'
+import re
+def sub(p,a,b):
+    s=open(p).read(); assert a in s,(p,a); open(p,'w').write(s.replace(a,b,1))
+sub('src/activity.ts',"/** A copy","""/** Keeps only entries whose key is YYYY-MM-DD and whose value is a positive integer. Anything that is not a plain object gives {}. Pure. */
+export function cleanActivity(data: unknown): Activity {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return {};
+  return Object.fromEntries(
+    Object.entries(data).filter(
+      (entry): entry is [string, number] =>
+        /^\\d{4}-\\d{2}-\\d{2}$/.test(entry[0]) && typeof entry[1] === 'number' && Number.isInteger(entry[1]) && entry[1] > 0,
+    ),
+  );
+}
+
+/** A copy""")
+sub('src/storage.ts',"""  const data = parseObject(read(ACTIVITY_KEY));
+  if (!data) return {};
+  return Object.fromEntries(
+    Object.entries(data).filter(
+      (entry): entry is [string, number] =>
+        /^\\d{4}-\\d{2}-\\d{2}$/.test(entry[0]) && isCount(entry[1]) && entry[1] > 0,
+    ),
+  );""","""  return cleanActivity(parseObject(read(ACTIVITY_KEY)));""")
+sub('src/storage.ts',"import type { Activity } from './activity';","import { cleanActivity, type Activity } from './activity';")
+sub('src/backup.ts',"import { isCardState","import { cleanActivity, type Activity } from './activity';\nimport { isCardState")
+sub('src/backup.ts',"states: States; skipped: number }","states: States; skipped: number; activity: Activity | null }")
+sub('src/backup.ts',"today: string): string {\n  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }","today: string, activity: Activity = {}): string {\n  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states, activity }")
+sub('src/backup.ts',"return { ok: true, deckText: obj.deckText, states, skipped };","const activity = 'activity' in obj ? cleanActivity(obj.activity) : null;\n  return { ok: true, deckText: obj.deckText, states, skipped, activity };")
+sub('src/app.ts',"states, today);","states, today, activity);")
+sub('src/app.ts',"    saveStates(states);\n    deckText.value = result.deckText;","    saveStates(states);\n    if (result.activity !== null) {\n      activity = result.activity;\n      saveActivity(activity);\n    }\n    deckText.value = result.deckText;")
+sub('README.md',"**Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only.","The deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only; it also takes the grade back from today's count.")
+sub('README.md',"containing the saved deck text and the schedule of every card.","containing the saved deck text, the schedule of every card and the per-day review counts behind \"Reviewed today\" and the streak.")
+sub('README.md',"(nothing is merged). An","(nothing is merged); the review counts are replaced too, unless the file was made before they were included, in which case the current ones stay. An")
+sub('README.md',"- The activity record behind \"Reviewed today\" is, like the new-cards setting, kept only in the browser and is not included in backups.","- The **New cards per day** setting and the daily new-card counter are kept only in the browser and are not included in backups.")
+sub('tests/backup.test.ts',"""const r = parseBackup(createBackup('a :: b\\n', { x: state }, '2026-01-01'));
+    expect(r).toEqual({ ok: true, deckText: 'a :: b\\n', states: { x: state }, skipped: 0 });""","""const r = parseBackup(createBackup('a :: b\\n', { x: state }, '2026-01-01', { '2026-12-20': 4 }));
+    expect(r).toEqual({ ok: true, deckText: 'a :: b\\n', states: { x: state }, skipped: 0, activity: { '2026-12-20': 4 } });""")
+s=open('tests/backup.tes
+… [4161 chars truncated]
+
+[assistant] I'm applying the Day 18 edits (cleanActivity, backup format, import/export, README, tests). The combined command needed approval, so I'll split it into a script file plus a separate run.
+
+[tool_use Bash] {"command": "grep -n 'id=\"export' index.html; ls $TMPDIR"}
+
+[tool_result] 20:          <button type="button" id="export">Export backup</button>
+-private-tmp-tsf-work-PauloMNogueira--telefone-sem-fio-dia-14
+-private-tmp-tsf-work-PauloMNogueira--telefone-sem-fio-dia-15
+-private-tmp-tsf-work-PauloMNogueira--telefone-sem-fio-dia-16
+-private-tmp-tsf-work-PauloMNogueira--telefone-sem-fio-dia-17
+-private-tmp-tsf-work-PauloMNogueira--telefone-sem-fio-dia-18
+-Users-paulonogueira--orca-bots-claudio
+-Users-paulonogueira--orca-bots-claudio-pessoal
+-Users-paulonogueira--orca-bots-daily-standup-notes
+-Users-paulonogueira--orca-bots-financeiro
+-Users-paulonogueira--orca-bots-project-briefing-2
+-Users-paulonogueira--orca-bots-steve-code-review
+-Users-paulonogueira-JCPM
+-Users-paulonogueira-JCPM-audit-management
+-Users-paulonogueira-JCPM-parking-poc-invoice-capture
+-Users-paulonogueira-JCPM-segundo-cerebro
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-0244e0c6
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-09647948
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-0b27fad3
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-1979670f
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-1e457d22
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-2858e5a1
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-399f37f1
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-603daeac
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-62eddacb
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-73e04b2c
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-89ea665c
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-8add7641
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-971331e6
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-c05066bb
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-conversas-c35c4e71
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-0aa4f313-audit-app
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-0c8f287d-parking-poc-invoice-capture
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-33fcbbec-pinfish
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-3bbeed78-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-3d3cc8fe-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-3e1f8271-parking-poc-invoice-capture
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-3f27f9ec-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-4a644139-audit-app
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-519cc304-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-62953cd2-paulooza
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-64b43783-audit-app
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-6a170dbb-audit-app
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-6b6defad-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-74205578-pinfish
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-762c4f65-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-76324ee3-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-858e2acf-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-88a9fdb4-paulooza
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-8ce21977-audit-management
+-Users-paulonogueira-Library-Application-Support-Paulooza-motor-copias-936a7317-audit-app
+-Users-paulonogueira-Library-Appl
+… [2539 chars truncated]
+
+[thinking] 
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/activity.ts", "old_string": "/** A copy", "new_string": "/** Keeps only entries whose key is YYYY-MM-DD and whose value is a positive integer. Anything that is not a plain object gives {}. Pure. */\nexport function cleanActivity(data: unknown): Activity {\n  if (typeof data !== 'object' || data === null || Array.isArray(data)) return {};\n  return Object.fromEntries(\n    Object.entries(data).filter(\n      (entry): entry is [string, number] =>\n        /^\\d{4}-\\d{2}-\\d{2}$/.test(entry[0]) &&\n        typeof entry[1] === 'number' &&\n        Number.isInteger(entry[1]) &&\n        entry[1] > 0,\n    ),\n  );\n}\n\n/** A copy"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/activity.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/storage.ts", "old_string": "  const data = parseObject(read(ACTIVITY_KEY));\n  if (!data) return {};\n  return Object.fromEntries(\n    Object.entries(data).filter(\n      (entry): entry is [string, number] =>\n        /^\\d{4}-\\d{2}-\\d{2}$/.test(entry[0]) && isCount(entry[1]) && entry[1] > 0,\n    ),\n  );", "new_string": "  return cleanActivity(parseObject(read(ACTIVITY_KEY)));"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/storage.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/storage.ts", "old_string": "import type { Activity } from './activity';", "new_string": "import { cleanActivity, type Activity } from './activity';"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/storage.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/backup.ts", "old_string": "import { isCardState", "new_string": "import { cleanActivity, type Activity } from './activity';\nimport { isCardState"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/backup.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/backup.ts", "old_string": "skipped: number }\n  | { ok: false; error: string };\n\nexport function createBackup(deckText: string, states: States, today: string): string {\n  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states }, null, 2);", "new_string": "skipped: number; activity: Activity | null }\n  | { ok: false; error: string };\n\nexport function createBackup(deckText: string, states: States, today: string, activity: Activity = {}): string {\n  return JSON.stringify({ format: FORMAT, version: 1, exportedAt: today, deckText, states, activity }, null, 2);"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/backup.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/backup.ts", "old_string": "  return { ok: true, deckText: obj.deckText, states, skipped };", "new_string": "  const activity = 'activity' in obj ? cleanActivity(obj.activity) : null;\n  return { ok: true, deckText: obj.deckText, states, skipped, activity };"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/backup.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/app.ts", "old_string": "states, today);", "new_string": "states, today, activity);"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/app.ts", "old_string": "    saveStates(states);\n    deckText.value = result.deckText;", "new_string": "    saveStates(states);\n    if (result.activity !== null) {\n      activity = result.activity;\n      saveActivity(activity);\n    }\n    deckText.value = result.deckText;"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/README.md", "old_string": "**Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only.", "new_string": "The deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only; it also takes the grade back from today's count."}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/README.md has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/README.md", "old_string": "containing the saved deck text and the schedule of every card.", "new_string": "containing the saved deck text, the schedule of every card and the per-day review counts behind \"Reviewed today\" and the streak."}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/README.md has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/README.md", "old_string": "(nothing is merged). An", "new_string": "(nothing is merged); the review counts are replaced too, unless the file was made before they were included, in which case the current ones stay. An"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/README.md has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/README.md", "old_string": "- The activity record behind \"Reviewed today\" is, like the new-cards setting, kept only in the browser and is not included in backups.", "new_string": "- The **New cards per day** setting and the daily new-card counter are kept only in the browser and are not included in backups."}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/README.md has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/tests/backup.test.ts", "old_string": "    const r = parseBackup(createBackup('a :: b\\n', { x: state }, '2026-01-01'));\n    expect(r).toEqual({ ok: true, deckText: 'a :: b\\n', states: { x: state }, skipped: 0 });\n  });", "new_string": "    const r = parseBackup(createBackup('a :: b\\n', { x: state }, '2026-01-01', { '2026-12-20': 4 }));\n    expect(r).toEqual({ ok: true, deckText: 'a :: b\\n', states: { x: state }, skipped: 0, activity: { '2026-12-20': 4 } });\n  });\n\n  it('round trips activity', () => {\n    const r = parseBackup(createBackup('t', {}, '2026-01-01', { '2026-12-20': 4 }));\n    expect(r).toMatchObject({ ok: true, activity: { '2026-12-20': 4 } });\n  });\n\n  it('gives null activity when the field is absent', () => {\n    expect(parseBackup(make({}))).toMatchObject({ ok: true, activity: null });\n  });\n\n  it('gives empty activity for a non-object field', () => {\n    for (const activity of [[1], 'x', null]) {\n      expect(parseBackup(make({ activity }))).toMatchObject({ ok: true, activity: {} });\n    }\n  });\n\n  it('drops bad activity entries without counting them as skipped', () => {\n    const r = parseBackup(make({ states: {}, activity: { x: 1, '2026-12-20': 2 } }));\n    expect(r).toMatchObject({ ok: true, skipped: 0, activity: { '2026-12-20': 2 } });\n  });\n\n  it('keeps version 1', () => {\n    expect(createBackup('', {}, '2026-01-01', {})).toContain('\"version\": 1');\n  });"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/tests/backup.test.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/tests/activity.test.ts", "old_string": "import { addGrade, streak } from '../src/activity';", "new_string": "import { addGrade, cleanActivity, streak } from '../src/activity';\n\ndescribe('cleanActivity', () => {\n  it('keeps only valid entries', () => {\n    const input = { 'bad-key': 3, '2026-12-26': -1, '2026-12-25': 1.5, '2026-12-24': 2, '2026-12-23': 0 };\n    expect(cleanActivity(input)).toEqual({ '2026-12-24': 2 });\n  });\n\n  it('gives {} for non-objects', () => {\n    for (const v of [null, [], 'x', 5, undefined]) expect(cleanActivity(v)).toEqual({});\n  });\n\n  it('does not mutate its input', () => {\n    const input = { 'bad-key': 3, '2026-12-24': 2 };\n    cleanActivity(input);\n    expect(input).toEqual({ 'bad-key': 3, '2026-12-24': 2 });\n  });\n});"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/tests/activity.test.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/tests/ui.test.ts", "old_string": "    expect(localStorage.getItem('fc.activity')).toBe(before);\n    vi.unstubAllGlobals();\n  });\n});", "new_string": "    expect(localStorage.getItem('fc.activity')).toBe(before);\n    vi.unstubAllGlobals();\n  });\n\n  const mkBackup = (extra: object) =>\n    JSON.stringify({\n      format: 'telefone-sem-fio-backup',\n      version: 1,\n      exportedAt: '2026-01-01',\n      deckText: 'q :: a',\n      states: {},\n      ...extra,\n    });\n  const doImport = (text: string) => {\n    const input = $('import-file') as HTMLInputElement;\n    Object.defineProperty(input, 'files', { value: [new File([text], 'x.json')], configurable: true });\n    input.dispatchEvent(new Event('change'));\n  };\n\n  it('is included in an exported backup', async () => {\n    localStorage.setItem('fc.activity', JSON.stringify({ [today()]: 3 }));\n    await boot();\n    let blob: Blob | undefined;\n    const origCreate = URL.createObjectURL;\n    const origRevoke = URL.revokeObjectURL;\n    URL.createObjectURL = ((b: Blob) => {\n      blob = b;\n      return 'blob:x';\n    }) as typeof URL.createObjectURL;\n    URL.revokeObjectURL = () => {};\n    try {\n      click('export');\n    } finally {\n      URL.createObjectURL = origCreate;\n      URL.revokeObjectURL = origRevoke;\n    }\n    const text = await new Response(blob).text();\n    expect(JSON.parse(text).activity).toEqual({ [today()]: 3 });\n  });\n\n  it('is replaced by importing a backup that has it', async () => {\n    localStorage.setItem('fc.activity', JSON.stringify({ '2026-01-01': 3 }));\n    await boot();\n    vi.stubGlobal('confirm', () => true);\n    const imported = { [addDays(today(), -1)]: 2, [addDays(today(), -2)]: 1 };\n    doImport(mkBackup({ activity: imported }));\n    await vi.waitFor(() => expect($('summary').textContent).toContain('Backup imported'));\n    expect(act()).toEqual(imported);\n    expect($('activity').textContent).toBe('Reviewed today: 0. Streak: 2 days.');\n    vi.unstubAllGlobals();\n  });\n\n  it('is unchanged when the import is cancelled', async () => {\n    const before = JSON.stringify({ '2026-01-01': 3 });\n    localStorage.setItem('fc.activity', before);\n    await boot();\n    const confirmSpy = vi.fn(() => false);\n    vi.stubGlobal('confirm', confirmSpy);\n    doImport(mkBackup({ activity: { '2026-02-02': 9 } }));\n    await vi.waitFor(() => expect(confirmSpy).toHaveBeenCalled());\n    expect(localStorage.getItem('fc.activity')).toBe(before);\n    vi.unstubAllGlobals();\n  });\n});"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/tests/ui.test.ts has been updated successfully.
+
+[tool_use Bash] {"command": "npm test 2>&1 | tail -15; npm run build 2>&1 | tail -6"}
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+sh: vitest: command not found
+
+> telefone-sem-fio@0.1.0 build
+> tsc --noEmit && vite build
+
+sh: tsc: command not found
+
+[tool_use Bash] {"command": "npm install 2>&1 | tail -3; npm test 2>&1 | tail -15; npm run build 2>&1 | tail -6"}
+
+[tool_result]   run `npm fund` for details
+
+found 0 vulnerabilities
+    1197|     }
+    1198|     const text = await new Response(blob).text();
+    1199|     expect(JSON.parse(text).activity).toEqual({ [today()]: 3 });
+       |                 ^
+    1200|   });
+    1201|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 11 passed (12)
+      Tests  1 failed | 202 passed (203)
+   Start at  08:31:06
+   Duration  880ms (tests 41%, environment 28%, transform 22%, import 8%, worker 2%)
+
+computing gzip size...
+dist/index.html                  5.05 kB │ gzip: 1.34 kB
+dist/assets/index-XGPU8VpD.css   1.89 kB │ gzip: 0.78 kB
+dist/assets/index-DY9fcnZO.js   17.56 kB │ gzip: 6.69 kB
+
+✓ built in 182ms
+
+[thinking] 
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/tests/ui.test.ts", "old_string": "    const text = await new Response(blob).text();", "new_string": "    const text = await new Promise<string>((resolve) => {\n      const reader = new FileReader();\n      reader.onload = () => resolve(String(reader.result));\n      reader.readAsText(blob!);\n    });"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-18/tests/ui.test.ts has been updated successfully.
+
+[tool_use Bash] {"command": "npm test 2>&1 | tail -8; npm run build 2>&1 | tail -3"}
+
+[tool_result] Not implemented: navigation to another Document
+
+ Test Files  12 passed (12)
+      Tests  203 passed (203)
+   Start at  08:31:10
+   Duration  843ms (tests 46%, environment 33%, transform 10%, import 8%, worker 2%)
+
+dist/assets/index-DY9fcnZO.js   17.56 kB │ gzip: 6.69 kB
+
+✓ built in 23ms
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > DEVIATIONS.md <<'EOF'\nMinor, no functional deviations from the spec:\n\n- `createBackup`'s fourth parameter has a default (`activity: Activity = {}`) instead of being required, so the existing 3-argument calls in `tests/backup.test.ts` (\"is pretty printed\") keep working unchanged. `app.ts` always passes it.\n- In the export UI test I read the captured Blob with `FileReader`, because `new Response(blob).text()` did not work in jsdom (spec allowed this fallback). jsdom prints a harmless \"Not implemented: navigation\" message when the export link is clicked.\n- The only existing expected value changed is the allowed \"round trips\" test.\n- `npm install` was needed (node_modules was absent); `npm test`: 203 passed; `npm run build` OK.\n\n— Meredith, Implementer, Day 18\nEOF\nmkdir -p _diary\ncat > _diary/en.md <<'EOF'\n## What I received\nA small, clear spec: put the per-day activity record (which drives \"Reviewed today\" and the streak) into backups, keep backup version 1, and fix a README sentence that Day 17 forgot.\n\n## What I did\nAdded a pure `cleanActivity` in `activity.ts` and made `loadActivity` use it. `createBackup` now writes `activity`; `parseBackup` returns `activity` (`null` when the field is absent, cleaned otherwise). Import replaces activity only when the backup has it, before re-rendering. Updated the README (description and Backup section). Added 10 tests (203 total, all passing); the build passes.\n\n## Where I deviated and why\nOnly trivially: `createBackup` takes `activity` with a default of `{}` so old 3-argument test calls keep compiling. I used `FileReader` in the export test because `Response(blob).text()` failed in jsdom.\n\n## My score for the spec I received (1–5) and why\n5. Precise, small, well-scoped, with concrete test cases and a clear rule for old backups. The jsdom Blob hint was the only thing that needed a workaround.\nEOF\ncat > _diary/pt.md <<'EOF'\n## O que recebi\nUma spec pequena e clara: colocar o registro de atividade por dia (que alimenta \"Reviewed today\" e a sequência) nos backups, manter a versão 1 do backup e corrigir uma frase do README esquecida no Dia 17.\n\n## O que fiz\nCriei a função pura `cleanActivity` em `activity.ts` e fiz `loadActivity` usá-la. `createBackup` agora grava `activity`; `parseBackup` devolve `activity` (`null` se o campo não existe, limpo caso exista). A importação só substitui a atividade se o backup a tiver, antes de redesenhar. Atualizei o README (descrição e seção Backup). Adicionei 10 testes (203 no total, todos passando); o build passa.\n\n## Onde me desviei e por quê\nSó de forma trivial: `createBackup` recebe `activity` com padrão `{}`, para que as chamadas antigas de 3 argumentos nos testes continuem compilando. No teste de exportação usei `FileReader`, porque `Response(blob).text()` falhou no jsdom.\n\n## Minha nota para a spec recebida (1–5) e por quê\n5. Precisa, pequena, bem delimitada, com casos de teste concretos e regra clara para backups antigos. Só a dica do Blob no jsdom exigiu um contorno.\nEOF\necho 5 > _diary/score.txt"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] Day 18 is done: **Export backup** now saves the per-day review counts, and importing a backup restores them. `npm test` passes (203 tests, up from 192) and `npm run build` succeeds.
+
+- **Import and export:** a backup without an `activity` field leaves your current counts unchanged, and cancelling the confirm changes nothing.
+- **Validation:** `loadActivity()` and `parseBackup` now share one `cleanActivity` function in `src/activity.ts`.
+- **README:** it now describes "Reviewed today", the streak and Undo's effect on the count in the main description, plus the new backup contents. This fixes the sentence Day 17 left out.
+- **Deviations:** `createBackup`'s `activity` parameter defaults to `{}`, so the existing 3-argument test calls still compile. The export test reads the Blob with `FileReader` because `new Response(blob).text()` failed in jsdom. The only existing expected value I changed is the allowed "round trips" test.
+- **Test output:** jsdom prints a harmless "Not implemented: navigation" message when the export test clicks the download link.
+- **Setup:** `node_modules` was missing, so I ran `npm install` first.
+- **Diary and score:** `DEVIATIONS.md` and the diary files (`pt.md`, `en.md`, `score.txt`, score 5) are written. I didn't touch `PROPOSALS.md`.
+
+=== session end · success · turns 27
+Day 18 is done: **Export backup** now saves the per-day review counts, and importing a backup restores them. `npm test` passes (203 tests, up from 192) and `npm run build` succeeds.
+
+- **Import and export:** a backup without an `activity` field leaves your current counts unchanged, and cancelling the confirm changes nothing.
+- **Validation:** `loadActivity()` and `parseBackup` now share one `cleanActivity` function in `src/activity.ts`.
+- **README:** it now describes "Reviewed today", the streak and Undo's effect on the count in the main description, plus the new backup contents. This fixes the sentence Day 17 left out.
+- **Deviations:** `createBackup`'s `activity` parameter defaults to `{}`, so the existing 3-argument test calls still compile. The export test reads the Blob with `FileReader` because `new Response(blob).text()` failed in jsdom. The only existing expected value I changed is the allowed "round trips" test.
+- **Test output:** jsdom prints a harmless "Not implemented: navigation" message when the export test clicks the download link.
+- **Setup:** `node_modules` was missing, so I ran `npm install` first.
+- **Diary and score:** `DEVIATIONS.md` and the diary files (`pt.md`, `en.md`, `score.txt`, score 5) are written. I didn't touch `PROPOSALS.md`.
