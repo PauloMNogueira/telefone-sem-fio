@@ -88,6 +88,23 @@ export function saveNewPerDay(newPerDay: number): void {
   write(SETTINGS_KEY, JSON.stringify({ newPerDay }));
 }
 
+const SHUFFLE_KEY = 'fc.shuffle';
+
+/** True only if the stored value is exactly the JSON `true`. */
+export function loadShuffle(): boolean {
+  const raw = read(SHUFFLE_KEY);
+  if (raw === null) return false;
+  try {
+    return JSON.parse(raw) === true;
+  } catch {
+    return false;
+  }
+}
+
+export function saveShuffle(on: boolean): void {
+  write(SHUFFLE_KEY, JSON.stringify(on));
+}
+
 const ACTIVITY_KEY = 'fc.activity';
 
 /** Missing or corrupt data gives {}; entries whose key is not YYYY-MM-DD or whose value is not a positive integer are skipped. */

@@ -6,6 +6,8 @@ import {
   loadActivity,
   loadDeckText,
   loadNewPerDay,
+  loadShuffle,
+  saveShuffle,
   loadNewSeen,
   loadStates,
   saveActivity,
@@ -30,6 +32,7 @@ import {
   reveal as revealSession,
   type Session,
 } from './session';
+import { shuffle } from './shuffle';
 import { SAMPLE_DECK } from './sample';
 import './style.css';
 
@@ -56,6 +59,7 @@ export function init(): () => void {
   const importButton = element<HTMLButtonElement>('import');
   const importFile = element<HTMLInputElement>('import-file');
   const newPerDayInput = element<HTMLInputElement>('new-per-day');
+  const shuffleInput = element<HTMLInputElement>('shuffle');
   const summary = element('summary');
   const activityLine = element('activity');
   const errorList = element('errors');
@@ -103,6 +107,8 @@ export function init(): () => void {
 
   let newPerDay = loadNewPerDay();
   newPerDayInput.value = String(newPerDay);
+  let shuffleOn = loadShuffle();
+  shuffleInput.checked = shuffleOn;
 
   function selection(): ReturnType<typeof selectToday> {
     const day = todayString(new Date());
@@ -325,7 +331,8 @@ export function init(): () => void {
 
   function startReview(): void {
     const { review, fresh } = selection();
-    const due = [...review, ...fresh];
+    const ordered = [...review, ...fresh];
+    const due = shuffleOn ? shuffle(ordered, Math.random) : ordered;
     if (due.length === 0 || (loadedText !== null && deckText.value !== loadedText)) {
       renderSummary();
       return;
@@ -494,6 +501,10 @@ export function init(): () => void {
     importNote = '';
     saveDeckText(deckText.value);
     loadDeck(deckText.value);
+  });
+  shuffleInput.addEventListener('change', () => {
+    shuffleOn = shuffleInput.checked;
+    saveShuffle(shuffleOn);
   });
   newPerDayInput.addEventListener('change', () => {
     const entered = newPerDayInput.value.trim() === '' ? NaN : Number(newPerDayInput.value);
