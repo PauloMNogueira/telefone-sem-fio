@@ -1,0 +1,474 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/SPEC.md"}
+
+[tool_result] 1	# SPEC.md
+2	
+3	## Day
+4	
+5	Spec for Day 19 of 30.
+6	
+7	## Goal
+8	
+9	Add an opt-in **Shuffle** setting that presents the cards of a review session in random order.
+10	
+11	Today a session always shows the due cards in deck order: all due reviews first, in the order of their lines, then the new cards, in the order of their lines. A learner who studies a list (capitals, vocabulary, verb forms) ends up remembering the position of a card and its neighbours instead of the card. Random order is the usual remedy in spaced-repetition tools, and it is the most direct improvement to *how well* the app teaches that is still missing. It is a contained change: one small pure function, one checkbox, one storage key, one line in `startReview()`.
+12	
+13	The setting is **off by default**, so the current behaviour (and every existing test that relies on deck order) stays exactly as it is.
+14	
+15	## Context
+16	
+17	State at the end of Day 18 (implemented by Meredith):
+18	
+19	- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (203 tests, 12 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test.
+20	- `src/app.ts`, inside `init()`, `startReview()`:
+21	  ```ts
+22	  const { review, fresh } = selection();
+23	  const due = [...review, ...fresh];
+24	  ...
+25	  session = createSession(due);
+26	  ```
+27	  `createSession(cards)` copies the array into `session.queue`. A card graded **Again** is pushed to the end of the queue once (`gradeCurrent` in `src/session.ts`); Undo restores whole snapshots of the session, so it does not depend on order.
+28	- `src/storage.ts`: settings live in `fc.settings` as `{ newPerDay }`, and `saveNewPerDay` **overwrites the whole object**. So the new setting must use its own key (see Requirement 2), not a field in `fc.settings`.
+29	- `index.html`, deck view, has an `.actions` div with the **New cards per day** label and number input (`#new-per-day`). The new checkbox goes next to it.
+30	- `tests/ui.test.ts` boots the app with `boot()`, clears `localStorage` in `beforeEach`, and drives it with `click(id)` and `key(k)`. The sample deck has 10 cards.
+31	- README: the **Backup** section says the New cards per day setting and the daily counter are not included in backups.
+32	- The sandbox cannot open a local port. Rely on the jsdom tests.
+33	
+34	## Requirements
+35	
+36	### 1. Pure shuffle (`src/shuffle.ts`, new file)
+37	
+38	```ts
+39	/** A new array with the items of `items` in random order (Fisher–Yates). `random` returns numbers in [0, 1), like Math.random. Does not modify `items`. Pure apart from calling `random`. */
+40	export function shuffle<T>(items: readonly T[], random: () => number): T[]
+41	```
+42	
+43	- Standard Fisher–Yates: for `i` from `length - 1` down to `1`, pick `j = Math.floor(random() * (i + 1))` and swap `i` and `j`.
+44	- Guard against a `random` that returns `1` or more (or a negative number): clamp `j` into `0..i`.
+45	- Empty and one-item arrays give a copy without calling `random` more than needed (zero calls for both is fine).
+46	- No `Math.random`, DOM or storage inside this file.
+47	
+48	### 2. Storage (`src/storage.ts`)
+49	
+50	- New key `fc.shuffle`, stored as JSON `true` or `false`.
+51	- `loadShuffle(): boolean` — `true` only if the stored value parses to exactly `true`; missing, invalid JSON or anything else gives `false`.
+52	- `saveShuffle(on: boolean): void`.
+53	- Do not change `fc.settings`, `loadNewPerDay` or `saveNewPerDay`.
+54	
+55	### 3. UI (`index.html`, `src/app.ts`)
+56	
+57	- In the deck view, in the same `.actions` div as **New cards per day** (after the number input), add:
+58	  ```html
+59	  <label><input type="checkbox" id="shuffle" /> Shuffle</label>
+60	  ```
+61	- At startup the checkbox reflects `loadShuffle()`.
+62	- On `change`, save the checkbox state with `saveShuffle`. Nothing else re-renders (the summary does not change: shuffling does not change what is due).
+63	- In `startReview(
+… [6285 chars truncated]
+
+[tool_use Bash] {"command": "ls -la && cat README.md | head -60 && cat DEVIATIONS.md | head -20"}
+
+[tool_result] total 232
+drwxr-xr-x@ 15 paulonogueira  wheel    480 Dec 29 08:42 .
+drwxr-xr-x@  3 paulonogueira  wheel     96 Dec 29 08:42 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 Dec 29 08:42 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 Dec 28 08:33 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel    747 Dec 28 08:33 DEVIATIONS.md
+-rw-r--r--@  1 paulonogueira  wheel    147 Dec 28 08:33 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   5059 Dec 28 08:33 README.md
+-rw-r--r--@  1 paulonogueira  wheel   9855 Dec 28 08:33 SPEC.md
+-rw-r--r--@  1 paulonogueira  wheel   4949 Dec 28 08:33 index.html
+-rw-r--r--@  1 paulonogueira  wheel  61500 Dec 28 08:33 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 Dec 28 08:33 package.json
+drwxr-xr-x@ 17 paulonogueira  wheel    544 Dec 28 08:33 src
+drwxr-xr-x@ 14 paulonogueira  wheel    448 Dec 28 08:33 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 Dec 28 08:33 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 Dec 28 08:33 vite.config.ts
+# Telefone sem fio
+
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). A variant of the SM-2 spaced-repetition algorithm decides when each card comes back: Hard gives a shorter interval than Good, and Easy a longer one. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+
+## Run
+
+Requires [Node.js](https://nodejs.org) (developed on Node 24).
+
+```sh
+npm install   # once
+npm start     # then open the address it prints
+```
+
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer, `1`–`4` grade it, `E` edits the current card and `U` undoes. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). Once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted. The deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only; it also takes the grade back from today's count. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+
+The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes. The editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. A **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents.
+
+When the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back.
+
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F
+… [2800 chars truncated]
+
+[tool_use Bash] {"command": "grep -n \"new-per-day\\|newPerDay\\|NewPerDay\" index.html src/app.ts; grep -n \"NewPerDay\" -B2 -A12 src/storage.ts | head -60; grep -n \"^import\" src/app.ts; head -50 tests/storage.test.ts; grep -n \"function boot\\|function click\\|function key\\|beforeEach\\|^import\\|^describe\\|sample\" tests/ui.test.ts | head -40; ls node_modules | head -1"}
+
+[tool_result] index.html:25:          <label for="new-per-day">New cards per day</label>
+index.html:26:          <input type="number" id="new-per-day" min="0" step="1" value="20" />
+src/app.ts:8:  loadNewPerDay,
+src/app.ts:13:  saveNewPerDay,
+src/app.ts:58:  const newPerDayInput = element<HTMLInputElement>('new-per-day');
+src/app.ts:104:  let newPerDay = loadNewPerDay();
+src/app.ts:105:  newPerDayInput.value = String(newPerDay);
+src/app.ts:109:    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+src/app.ts:498:  newPerDayInput.addEventListener('change', () => {
+src/app.ts:499:    const entered = newPerDayInput.value.trim() === '' ? NaN : Number(newPerDayInput.value);
+src/app.ts:500:    if (Number.isFinite(entered)) newPerDay = Math.min(9999, Math.max(0, Math.floor(entered)));
+src/app.ts:501:    newPerDayInput.value = String(newPerDay);
+src/app.ts:502:    saveNewPerDay(newPerDay);
+80-
+81-/** Missing or invalid data gives the default of 20. */
+82:export function loadNewPerDay(): number {
+83-  const data = parseObject(read(SETTINGS_KEY));
+84-  return data && isCount(data.newPerDay) ? data.newPerDay : DEFAULT_NEW_PER_DAY;
+85-}
+86-
+87:export function saveNewPerDay(newPerDay: number): void {
+88-  write(SETTINGS_KEY, JSON.stringify({ newPerDay }));
+89-}
+90-
+91-const ACTIVITY_KEY = 'fc.activity';
+92-
+93-/** Missing or corrupt data gives {}; entries whose key is not YYYY-MM-DD or whose value is not a positive integer are skipped. */
+94-export function loadActivity(): Activity {
+95-  return cleanActivity(parseObject(read(ACTIVITY_KEY)));
+96-}
+97-
+98-export function saveActivity(activity: Activity): void {
+99-  write(ACTIVITY_KEY, JSON.stringify(activity));
+1:import { addGrade, streak, type Activity } from './activity';
+2:import { deleteCardLine, editCardText, moveState, removeState } from './edit';
+3:import { parseDeck, type Card, type ParseError } from './parser';
+4:import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+5:import {
+17:import { describeCards, matchesFilter } from './overview';
+18:import { orphanedIds, withoutOrphans } from './orphans';
+19:import { forecastDue, forecastLabel } from './forecast';
+20:import { formatNextReview, nextReview, selectToday } from './today';
+21:import { createBackup, parseBackup } from './backup';
+22:import {
+33:import { SAMPLE_DECK } from './sample';
+34:import './style.css';
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+import { loadActivity, saveActivity, loadNewPerDay, loadNewSeen, saveNewPerDay, saveNewSeen } from '../src/storage';
+
+beforeEach(() => localStorage.clear());
+
+describe('fc.daily', () => {
+  it('is 0 when missing or corrupt', () => {
+    expect(loadNewSeen('2026-06-01')).toBe(0);
+    const bad = [
+      'nope',
+      'null',
+      '[]',
+      JSON.stringify({ day: '2026-06-01', newSeen: -1 }),
+      JSON.stringify({ day: '2026-06-01', newSeen: 1.5 }),
+      JSON.stringify({ day: '2026-06-01' }),
+    ];
+    for (const raw of bad) {
+      localStorage.setItem('fc.daily', raw);
+      expect(loadNewSeen('2026-06-01')).toBe(0);
+    }
+  });
+  it('round-trips for the same day and resets on another day', () => {
+    saveNewSeen('2026-06-01', 4);
+    expect(loadNewSeen('2026-06-01')).toBe(4);
+    expect(loadNewSeen('2026-06-02')).toBe(0);
+  });
+});
+
+describe('fc.settings', () => {
+  it('defaults to 20 when missing or invalid', () => {
+    expect(loadNewPerDay()).toBe(20);
+    const bad = ['nope', '{}', '[]', JSON.stringify({ newPerDay: -2 }), JSON.stringify({ newPerDay: '5' })];
+    for (const raw of bad) {
+      localStorage.setItem('fc.settings', raw);
+      expect(loadNewPerDay()).toBe(20);
+    }
+  });
+  it('round-trips valid data', () => {
+    saveNewPerDay(0);
+    expect(loadNewPerDay()).toBe(0);
+    saveNewPerDay(7);
+    expect(loadNewPerDay()).toBe(7);
+  });
+});
+
+describe('fc.activity', () => {
+  it('round-trips', () => {
+    saveActivity({ '2026-12-26': 12 });
+    expect(loadActivity()).to
+… [819 chars truncated]
+
+[tool_use Bash] {"command": "sed -n 1,60p tests/ui.test.ts; sed -n 20,30p index.html; sed -n 1,16p src/storage.ts; grep -n \"startReview\" -A12 src/app.ts | head -30; sed -n 1089,1120p tests/ui.test.ts; cat src/sample.ts | head -20"}
+
+[tool_result] // @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays, formatInterval, review, todayString } from '../src/scheduler';
+import html from '../index.html?raw';
+
+const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+let dispose: (() => void) | undefined;
+
+async function boot(): Promise<void> {
+  dispose?.();
+  document.body.innerHTML = body;
+  vi.resetModules();
+  const app = await import('../src/app');
+  dispose = app.init();
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const click = (id: string) => $(id).click();
+const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('ui', () => {
+  it('loads the sample deck', async () => {
+    await boot();
+    click('load');
+    expect($('summary').textContent).toBe('10 cards, 10 due today (0 review, 10 new).');
+    expect(($('start') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('completes a session and shows 0 due', async () => {
+    await boot();
+    click('load');
+    click('start');
+    for (let i = 0; i < 10; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('complete').hidden).toBe(false);
+    click('done');
+    expect($('summary').textContent).toContain('0 due today');
+  });
+
+  it('re-queues Again exactly once', async () => {
+    await boot();
+    click('load');
+    click('start');
+    const first = $('front').textContent;
+    key(' ');
+    key('1');
+    expect($('remaining').textContent).toBe('10 cards remaining');
+    expect($('front').textContent).not.toBe(first);
+    for (let i = 0; i < 9; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('front').textContent).toBe(first);
+          <button type="button" id="export">Export backup</button>
+          <button type="button" id="import">Import backup</button>
+          <input type="file" id="import-file" accept=".json,application/json" hidden />
+        </div>
+        <div class="actions">
+          <label for="new-per-day">New cards per day</label>
+          <input type="number" id="new-per-day" min="0" step="1" value="20" />
+        </div>
+        <p id="summary" role="status"></p>
+        <p id="activity" hidden></p>
+        <ul id="errors"></ul>
+import { cleanActivity, type Activity } from './activity';
+import { isCardState, type CardState, type States } from './scheduler';
+
+const DECK_KEY = 'fc.deckText';
+const STATES_KEY = 'fc.states';
+
+export type { States };
+
+// localStorage can throw (disabled, private mode, quota exceeded). The app must
+// keep working in that case, so every access is guarded.
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+326:  function startReview(): void {
+327-    const { review, fresh } = selection();
+328-    const due = [...review, ...fresh];
+329-    if (due.length === 0 || (loadedText !== null && deckText.value !== loadedText)) {
+330-      renderSummary();
+331-      return;
+332-    }
+333-    history.length = 0;
+334-    session = createSession(due);
+335-    deckView.hidden = true;
+336-    reviewView.hidden = false;
+337-    renderCard();
+338-  }
+--
+505:  startButton.addEventListener('click', startReview);
+506-  exportButton.addEventListener('click', exportBackup);
+507-  importButton.addEventListener('click', () => importFile.click());
+508-  importFile.addEventListener('change', () => {
+509-    const file = importFile.files?.[0];
+510-    importFile.value = '';
+511-    if (file) void importBackup(file);
+512-  });
+513-  undoButton.addEventListener('click', undo);
+514-  editButton.addEventListener('click', openEditor);
+515-  editCancel.addEventListener('click', cancelEditor);
+516-  editForm.addEventListener('submit', (event) => {
+517-    event.preventDefault();
+describe('activity', () => {
+  const today = () => todayString(new Date());
+  const act = () => JSON.parse(localSto
+… [1093 chars truncated]
+
+[tool_use Bash] {"command": "npm install 2>&1 | tail -2"}
+
+[tool_result] npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > src/shuffle.ts <<'EOF'\n/** A new array with the items of `items` in random order (Fisher–Yates). `random` returns numbers in [0, 1), like Math.random. Does not modify `items`. Pure apart from calling `random`. */\nexport function shuffle<T>(items: readonly T[], random: () => number): T[] {\n  const result = [...items];\n  for (let i = result.length - 1; i >= 1; i--) {\n    const j = Math.min(i, Math.max(0, Math.floor(random() * (i + 1))));\n    [result[i], result[j]] = [result[j], result[i]];\n  }\n  return result;\n}\nEOF\npython3 - <<'EOF'\nimport re\np='src/storage.ts'\ns=open(p).read()\ns=s.replace(\"const ACTIVITY_KEY = 'fc.activity';\",\"\"\"const SHUFFLE_KEY = 'fc.shuffle';\n\n/** True only if the stored value is exactly the JSON `true`. */\nexport function loadShuffle(): boolean {\n  const raw = read(SHUFFLE_KEY);\n  if (raw === null) return false;\n  try {\n    return JSON.parse(raw) === true;\n  } catch {\n    return false;\n  }\n}\n\nexport function saveShuffle(on: boolean): void {\n  write(SHUFFLE_KEY, JSON.stringify(on));\n}\n\nconst ACTIVITY_KEY = 'fc.activity';\"\"\",1)\nopen(p,'w').write(s)\np='index.html'\ns=open(p).read()\ns=s.replace('''value=\"20\" />\n''','''value=\"20\" />\n          <label><input type=\"checkbox\" id=\"shuffle\" /> Shuffle</label>\n''',1)\nopen(p,'w').write(s)\np='src/app.ts'\ns=open(p).read()\ns=s.replace(\"  loadNewPerDay,\\n\",\"  loadNewPerDay,\\n  loadShuffle,\\n  saveShuffle,\\n\",1)\ns=s.replace(\"import { SAMPLE_DECK }\",\"import { shuffle } from './shuffle';\\nimport { SAMPLE_DECK }\",1)\ns=s.replace(\"  const newPerDayInput = element<HTMLInputElement>('new-per-day');\",\"  const newPerDayInput = element<HTMLInputElement>('new-per-day');\\n  const shuffleInput = element<HTMLInputElement>('shuffle');\",1)\ns=s.replace(\"  newPerDayInput.value = String(newPerDay);\\n\",\"  newPerDayInput.value = String(newPerDay);\\n  let shuffleOn = loadShuffle();\\n  shuffleInput.checked = shuffleOn;\\n\",1)\ns=s.replace(\"    const due = [...review, ...fresh];\\n    if (due\",\"    const ordered = [...review, ...fresh];\\n    const due = shuffleOn ? shuffle(ordered, Math.random) : ordered;\\n    if (due\",1)\ns=s.replace(\"  newPerDayInput.addEventListener('change'\",\"\"\"  shuffleInput.addEventListener('change', () => {\n    shuffleOn = shuffleInput.checked;\n    saveShuffle(shuffleOn);\n  });\n  newPerDayInput.addEventListener('change'\"\"\",1)\nopen(p,'w').write(s)\np='README.md'\ns=open(p).read()\ns=s.replace(\"The setting and the daily counter are saved in the browser but are not included in backups.\",\"The setting and the daily counter are saved in the browser but are not included in backups. Ticking **Shuffle** presents the session's cards in random order instead of deck order (reviews and new cards mixed); it is off by default and remembered in the browser.\")\ns=s.replace(\"- The **New cards per day** setting and\",\"- The **New cards per day** and **Shuffle** settings and\")\nopen(p,'w').write(s)\np='tests/storage.test.ts'\ns=open(p).read()\ns=s.replace(\"saveNewPerDay, saveNewSeen }\",\"saveNewPerDay, saveNewSeen, loadShuffle, saveShuffle }\")\ns+=\"\"\"\ndescribe('fc.shuffle', () => {\n  it('is false when missing, invalid, or not exactly true', () => {\n    expect(loadShuffle()).toBe(false);\n    for (const raw of ['nope', '\"true\"', '1']) {\n      localStorage.setItem('fc.shuffle', raw);\n      expect(loadShuffle()).toBe(false);\n    }\n  });\n  it('round-trips', () => {\n    saveShuffle(true);\n    expect(loadShuffle()).toBe(true);\n    saveShuffle(false);\n    expect(loadShuffle()).toBe(false);\n  });\n});\n\"\"\"\nopen(p,'w').write(s)\nEOF\ncat > tests/shuffle.test.ts <<'EOF'\nimport { describe, expect, it } from 'vitest';\nimport { shuffle } from '../src/shuffle';\n\nfunction lcg(seed: number): () => number {\n  let s = seed;\n  return () => {\n    s = (s * 1664525 + 1013904223) % 4294967296;\n    return s / 4294967296;\n  };\n}\n\ndescribe('shuffle', () 
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/shuffle.ts", "content": "/** A new array with the items of `items` in random order (Fisher–Yates). `random` returns numbers in [0, 1), like Math.random. Does not modify `items`. Pure apart from calling `random`. */\nexport function shuffle<T>(items: readonly T[], random: () => number): T[] {\n  const result = [...items];\n  for (let i = result.length - 1; i >= 1; i--) {\n    const j = Math.min(i, Math.max(0, Math.floor(random() * (i + 1))));\n    [result[i], result[j]] = [result[j], result[i]];\n  }\n  return result;\n}\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/shuffle.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/tests/shuffle.test.ts", "content": "import { describe, expect, it } from 'vitest';\nimport { shuffle } from '../src/shuffle';\n\nfunction lcg(seed: number): () => number {\n  let s = seed;\n  return () => {\n    s = (s * 1664525 + 1013904223) % 4294967296;\n    return s / 4294967296;\n  };\n}\n\ndescribe('shuffle', () => {\n  it('returns a permutation', () => {\n    const input = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];\n    const out = shuffle(input, lcg(42));\n    expect(out).toHaveLength(input.length);\n    expect([...out].sort((a, b) => a - b)).toEqual(input);\n  });\n  it('does not modify the input', () => {\n    const input = [1, 2, 3, 4];\n    shuffle(input, lcg(1));\n    expect(input).toEqual([1, 2, 3, 4]);\n  });\n  it('gives a known order for random = 0', () => {\n    expect(shuffle([1, 2, 3, 4], () => 0)).toEqual([2, 3, 4, 1]);\n  });\n  it('leaves the order unchanged for random near 1', () => {\n    expect(shuffle([1, 2, 3, 4], () => 0.9999999)).toEqual([1, 2, 3, 4]);\n  });\n  it('clamps out-of-range random values', () => {\n    for (const v of [1, 5, -0.5]) {\n      const out = shuffle([1, 2, 3, 4], () => v);\n      expect([...out].sort()).toEqual([1, 2, 3, 4]);\n    }\n  });\n  it('copies empty and one-item arrays', () => {\n    const empty: string[] = [];\n    const one = ['a'];\n    expect(shuffle(empty, () => 0)).toEqual([]);\n    expect(shuffle(empty, () => 0)).not.toBe(empty);\n    expect(shuffle(one, () => 0)).toEqual(['a']);\n    expect(shuffle(one, () => 0)).not.toBe(one);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/tests/shuffle.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/storage.ts", "old_string": "const ACTIVITY_KEY = 'fc.activity';", "new_string": "const SHUFFLE_KEY = 'fc.shuffle';\n\n/** True only if the stored value is exactly the JSON `true`. */\nexport function loadShuffle(): boolean {\n  const raw = read(SHUFFLE_KEY);\n  if (raw === null) return false;\n  try {\n    return JSON.parse(raw) === true;\n  } catch {\n    return false;\n  }\n}\n\nexport function saveShuffle(on: boolean): void {\n  write(SHUFFLE_KEY, JSON.stringify(on));\n}\n\nconst ACTIVITY_KEY = 'fc.activity';"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/storage.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/index.html", "old_string": "value=\"20\" />\n", "new_string": "value=\"20\" />\n          <label><input type=\"checkbox\" id=\"shuffle\" /> Shuffle</label>\n"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/index.html has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts", "old_string": "  loadNewPerDay,\n", "new_string": "  loadNewPerDay,\n  loadShuffle,\n  saveShuffle,\n"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts", "old_string": "import { SAMPLE_DECK }", "new_string": "import { shuffle } from './shuffle';\nimport { SAMPLE_DECK }"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts", "old_string": "  const newPerDayInput = element<HTMLInputElement>('new-per-day');", "new_string": "  const newPerDayInput = element<HTMLInputElement>('new-per-day');\n  const shuffleInput = element<HTMLInputElement>('shuffle');"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts", "old_string": "  newPerDayInput.value = String(newPerDay);\n\n", "new_string": "  newPerDayInput.value = String(newPerDay);\n  let shuffleOn = loadShuffle();\n  shuffleInput.checked = shuffleOn;\n\n"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts", "old_string": "    const due = [...review, ...fresh];\n    if (due", "new_string": "    const ordered = [...review, ...fresh];\n    const due = shuffleOn ? shuffle(ordered, Math.random) : ordered;\n    if (due"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts", "old_string": "  newPerDayInput.addEventListener('change'", "new_string": "  shuffleInput.addEventListener('change', () => {\n    shuffleOn = shuffleInput.checked;\n    saveShuffle(shuffleOn);\n  });\n  newPerDayInput.addEventListener('change'"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/src/app.ts has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/README.md", "old_string": "The setting and the daily counter are saved in the browser but are not included in backups.", "new_string": "The setting and the daily counter are saved in the browser but are not included in backups. Ticking **Shuffle** presents the session's cards in random order instead of deck order (reviews and new cards mixed); it is off by default and remembered in the browser."}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/README.md has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/README.md", "old_string": "- The **New cards per day** setting and", "new_string": "- The **New cards per day** and **Shuffle** settings and"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/README.md has been updated successfully.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/tests/storage.test.ts", "old_string": "saveNewPerDay, saveNewSeen }", "new_string": "saveNewPerDay, saveNewSeen, loadShuffle, saveShuffle }"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/tests/storage.test.ts has been updated successfully.
+
+[assistant] Core code is in. Next I'm adding the storage and UI tests, then running the tests and build.
+
+[tool_use Bash] {"command": "cat >> tests/storage.test.ts <<'EOF'\n\ndescribe('fc.shuffle', () => {\n  it('is false when missing, invalid, or not exactly true', () => {\n    expect(loadShuffle()).toBe(false);\n    for (const raw of ['nope', '\"true\"', '1']) {\n      localStorage.setItem('fc.shuffle', raw);\n      expect(loadShuffle()).toBe(false);\n    }\n  });\n  it('round-trips', () => {\n    saveShuffle(true);\n    expect(loadShuffle()).toBe(true);\n    saveShuffle(false);\n    expect(loadShuffle()).toBe(false);\n  });\n});\nEOF\ncat >> tests/ui.test.ts <<'EOF'\n\ndescribe('shuffle', () => {\n  const box = () => $('shuffle') as HTMLInputElement;\n  const tick = (on: boolean) => {\n    box().checked = on;\n    box().dispatchEvent(new Event('change', { bubbles: true }));\n  };\n  afterEach(() => vi.restoreAllMocks());\n\n  it('is off by default and keeps deck order', async () => {\n    await boot();\n    expect(box().checked).toBe(false);\n    click('load');\n    click('start');\n    expect($('front').textContent).toBe('France');\n  });\n\n  it('saves the setting and restores it after boot', async () => {\n    await boot();\n    tick(true);\n    expect(localStorage.getItem('fc.shuffle')).toBe('true');\n    await boot();\n    expect(box().checked).toBe(true);\n  });\n\n  it('shows every card once in shuffled order', async () => {\n    vi.spyOn(Math, 'random').mockReturnValue(0);\n    await boot();\n    tick(true);\n    click('load');\n    click('start');\n    expect($('front').textContent).not.toBe('France');\n    const seen: string[] = [];\n    for (let i = 0; i < 10; i++) {\n      seen.push($('front').textContent!);\n      key(' ');\n      key('3');\n    }\n    expect(new Set(seen).size).toBe(10);\n    expect($('complete').hidden).toBe(false);\n  });\n\n  it('still re-queues Again once at the end', async () => {\n    vi.spyOn(Math, 'random').mockReturnValue(0);\n    await boot();\n    tick(true);\n    click('load');\n    click('start');\n    const first = $('front').textContent;\n    key(' ');\n    key('1');\n    for (let i = 0; i < 9; i++) {\n      key(' ');\n      key('3');\n    }\n    expect($('front').textContent).toBe(first);\n  });\n\n  it('unticking restores deck order', async () => {\n    vi.spyOn(Math, 'random').mockReturnValue(0);\n    await boot();\n    tick(true);\n    tick(false);\n    click('load');\n    click('start');\n    expect($('front').textContent).toBe('France');\n  });\n});\nEOF\nnpm test 2>&1 | tail -12; npm run build 2>&1 | tail -4"}
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/.add-storage.txt", "content": "\ndescribe('fc.shuffle', () => {\n  it('is false when missing, invalid, or not exactly true', () => {\n    expect(loadShuffle()).toBe(false);\n    for (const raw of ['nope', '\"true\"', '1']) {\n      localStorage.setItem('fc.shuffle', raw);\n      expect(loadShuffle()).toBe(false);\n    }\n  });\n  it('round-trips', () => {\n    saveShuffle(true);\n    expect(loadShuffle()).toBe(true);\n    saveShuffle(false);\n    expect(loadShuffle()).toBe(false);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/.add-storage.txt (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/.add-ui.txt", "content": "\ndescribe('shuffle', () => {\n  const box = () => $('shuffle') as HTMLInputElement;\n  const tick = (on: boolean) => {\n    box().checked = on;\n    box().dispatchEvent(new Event('change', { bubbles: true }));\n  };\n  afterEach(() => vi.restoreAllMocks());\n\n  it('is off by default and keeps deck order', async () => {\n    await boot();\n    expect(box().checked).toBe(false);\n    click('load');\n    click('start');\n    expect($('front').textContent).toBe('France');\n  });\n\n  it('saves the setting and restores it after boot', async () => {\n    await boot();\n    tick(true);\n    expect(localStorage.getItem('fc.shuffle')).toBe('true');\n    await boot();\n    expect(box().checked).toBe(true);\n  });\n\n  it('shows every card once in shuffled order', async () => {\n    vi.spyOn(Math, 'random').mockReturnValue(0);\n    await boot();\n    tick(true);\n    click('load');\n    click('start');\n    expect($('front').textContent).not.toBe('France');\n    const seen: string[] = [];\n    for (let i = 0; i < 10; i++) {\n      seen.push($('front').textContent!);\n      key(' ');\n      key('3');\n    }\n    expect(new Set(seen).size).toBe(10);\n    expect($('complete').hidden).toBe(false);\n  });\n\n  it('still re-queues Again once at the end', async () => {\n    vi.spyOn(Math, 'random').mockReturnValue(0);\n    await boot();\n    tick(true);\n    click('load');\n    click('start');\n    const first = $('front').textContent;\n    key(' ');\n    key('1');\n    for (let i = 0; i < 9; i++) {\n      key(' ');\n      key('3');\n    }\n    expect($('front').textContent).toBe(first);\n  });\n\n  it('unticking restores deck order', async () => {\n    vi.spyOn(Math, 'random').mockReturnValue(0);\n    await boot();\n    tick(true);\n    tick(false);\n    click('load');\n    click('start');\n    expect($('front').textContent).toBe('France');\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19/.add-ui.txt (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "cat .add-storage.txt >> tests/storage.test.ts && cat .add-ui.txt >> tests/ui.test.ts && rm .add-*.txt && npm test 2>&1 | tail -12; npm run build 2>&1 | tail -4"}
+
+[tool_result] > vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-19
+
+Not implemented: navigation to another Document
+
+ Test Files  13 passed (13)
+      Tests  216 passed (216)
+   Start at  08:43:45
+   Duration  978ms (tests 39%, environment 32%, transform 20%, import 7%, worker 2%)
+
+dist/assets/index-XGPU8VpD.css   1.89 kB │ gzip: 0.78 kB
+dist/assets/index-ChciOge3.js   17.98 kB │ gzip: 6.85 kB
+
+✓ built in 287ms
+
+[assistant] Tests (216) and the build pass. Now the handoff files.
+
+[tool_use Bash] {"command": "ls -a | head -20; printf 'None.\\n\\n— Holly, Implementer, Day 19\\n' > DEVIATIONS.md; mkdir -p _diary; echo 5 > _diary/score.txt\ncat > _diary/en.md <<'EOF'\n## What I received\nA tight spec for an opt-in Shuffle setting: a pure Fisher–Yates function, a `fc.shuffle` storage key, a checkbox, one line in `startReview()`, README edits and 13 listed tests. It even pointed out the trap that `saveNewPerDay` overwrites `fc.settings`, so the new setting needed its own key.\n\n## What I did\nAdded `src/shuffle.ts` (with the clamp), `loadShuffle`/`saveShuffle`, the checkbox in the `.actions` div, and the shuffle in `startReview()` when the setting is on. Updated the README (description and Backup). Added tests for shuffle, storage and the UI. `npm test` gives 216 passing (was 203) and `npm run build` succeeds. I did not run the app in a browser; the sandbox forbids ports, so the UI is covered by jsdom tests only.\n\n## Where I deviated and why\nNone.\n\n## My score for the spec I received (1–5) and why\n5. Precise, small, and the hand-computed `[2, 3, 4, 1]` was right. The warning about `fc.settings` saved me from a bug.\nEOF\ncat > _diary/pt.md <<'EOF'\n## O que recebi\nUma spec enxuta para uma opção Shuffle (embaralhar): função pura Fisher–Yates, chave `fc.shuffle` no storage, um checkbox, uma linha em `startReview()`, ajustes no README e 13 testes listados. Ela até avisou da armadilha de `saveNewPerDay` sobrescrever `fc.settings`, então a opção nova precisava de chave própria.\n\n## O que fiz\nCriei `src/shuffle.ts` (com o clamp), `loadShuffle`/`saveShuffle`, o checkbox na div `.actions` e o embaralhamento em `startReview()` quando a opção está ligada. Atualizei o README (descrição e Backup). Adicionei testes de shuffle, storage e UI. `npm test` passa com 216 testes (eram 203) e `npm run build` funciona. Não abri o app em navegador; o sandbox não permite portas, então a UI só foi coberta pelos testes com jsdom.\n\n## Onde desviei e por quê\nEm nenhum ponto.\n\n## Minha nota para a spec recebida (1–5) e por quê\n5. Precisa, pequena, e o `[2, 3, 4, 1]` calculado à mão estava certo. O aviso sobre `fc.settings` me poupou de um bug.\nEOF"}
+
+[tool_result] .
+..
+.claude
+.gitignore
+DEVIATIONS.md
+PROPOSALS.md
+README.md
+SPEC.md
+dist
+index.html
+node_modules
+package-lock.json
+package.json
+src
+tests
+tsconfig.json
+vite.config.ts
+
+[assistant] The Shuffle setting is in. `npm test` passes with 216 tests (203 before), and `npm run build` succeeds. I didn't open the app in a browser because the sandbox can't open a port. The checkbox and session behaviour are covered only by the jsdom tests.
+
+- **Shuffle function:** `src/shuffle.ts` is a pure Fisher–Yates that clamps out-of-range `random` values.
+- **Storage:** `loadShuffle` and `saveShuffle` in `src/storage.ts` use their own `fc.shuffle` key, so `fc.settings` is untouched.
+- **UI:** the **Shuffle** checkbox sits next to **New cards per day**, is saved on change, and is off by default. `startReview()` shuffles the due cards, reviews and new mixed, only when it's ticked.
+- **README:** the **Shuffle** sentence is added, and the **Backup** line now names the setting.
+- **Tests:** new `tests/shuffle.test.ts`, plus shuffle blocks in the storage and UI tests. No existing expected value changed.
+- **Deviations:** none.
+- **Diary:** `_diary/` has the pt and en entries, with a score of 5 for the spec.
+- **Cleanup:** `npm install` created `node_modules/` and `npm run build` created `dist/` in the repo; I didn't remove either. `.gitignore` is 20 bytes, so it probably already ignores them, but I didn't check.
+
+=== session end · success · turns 25
+The Shuffle setting is in. `npm test` passes with 216 tests (203 before), and `npm run build` succeeds. I didn't open the app in a browser because the sandbox can't open a port. The checkbox and session behaviour are covered only by the jsdom tests.
+
+- **Shuffle function:** `src/shuffle.ts` is a pure Fisher–Yates that clamps out-of-range `random` values.
+- **Storage:** `loadShuffle` and `saveShuffle` in `src/storage.ts` use their own `fc.shuffle` key, so `fc.settings` is untouched.
+- **UI:** the **Shuffle** checkbox sits next to **New cards per day**, is saved on change, and is off by default. `startReview()` shuffles the due cards, reviews and new mixed, only when it's ticked.
+- **README:** the **Shuffle** sentence is added, and the **Backup** line now names the setting.
+- **Tests:** new `tests/shuffle.test.ts`, plus shuffle blocks in the storage and UI tests. No existing expected value changed.
+- **Deviations:** none.
+- **Diary:** `_diary/` has the pt and en entries, with a score of 5 for the spec.
+- **Cleanup:** `npm install` created `node_modules/` and `npm run build` created `dist/` in the repo; I didn't remove either. `.gitignore` is 20 bytes, so it probably already ignores them, but I didn't check.
