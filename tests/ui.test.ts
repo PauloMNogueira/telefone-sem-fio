@@ -1227,3 +1227,71 @@ describe('activity', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('shuffle', () => {
+  const box = () => $('shuffle') as HTMLInputElement;
+  const tick = (on: boolean) => {
+    box().checked = on;
+    box().dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is off by default and keeps deck order', async () => {
+    await boot();
+    expect(box().checked).toBe(false);
+    click('load');
+    click('start');
+    expect($('front').textContent).toBe('France');
+  });
+
+  it('saves the setting and restores it after boot', async () => {
+    await boot();
+    tick(true);
+    expect(localStorage.getItem('fc.shuffle')).toBe('true');
+    await boot();
+    expect(box().checked).toBe(true);
+  });
+
+  it('shows every card once in shuffled order', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    await boot();
+    tick(true);
+    click('load');
+    click('start');
+    expect($('front').textContent).not.toBe('France');
+    const seen: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      seen.push($('front').textContent!);
+      key(' ');
+      key('3');
+    }
+    expect(new Set(seen).size).toBe(10);
+    expect($('complete').hidden).toBe(false);
+  });
+
+  it('still re-queues Again once at the end', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    await boot();
+    tick(true);
+    click('load');
+    click('start');
+    const first = $('front').textContent;
+    key(' ');
+    key('1');
+    for (let i = 0; i < 9; i++) {
+      key(' ');
+      key('3');
+    }
+    expect($('front').textContent).toBe(first);
+  });
+
+  it('unticking restores deck order', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    await boot();
+    tick(true);
+    tick(false);
+    click('load');
+    click('start');
+    expect($('front').textContent).toBe('France');
+  });
+});

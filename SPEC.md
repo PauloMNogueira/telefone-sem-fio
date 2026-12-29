@@ -2,99 +2,125 @@
 
 ## Day
 
-Spec for Day 19 of 30.
+Spec for Day 20 of 30.
 
 ## Goal
 
-Add an opt-in **Shuffle** setting that presents the cards of a review session in random order.
+Add an opt-in **Type answers** setting. When it is on, each review card shows a text box: the learner types what they think the back is, presses `Enter` (or **Show answer**), and the app says whether the typed text matches the back before they grade.
 
-Today a session always shows the due cards in deck order: all due reviews first, in the order of their lines, then the new cards, in the order of their lines. A learner who studies a list (capitals, vocabulary, verb forms) ends up remembering the position of a card and its neighbours instead of the card. Random order is the usual remedy in spaced-repetition tools, and it is the most direct improvement to *how well* the app teaches that is still missing. It is a contained change: one small pure function, one checkbox, one storage key, one line in `startReview()`.
+Today the app trusts the learner to judge their own recall. Learners are generous with themselves ("I knew that"), especially with spelling (`Brasília` vs `Brasilia`, `Canberra` vs `Camberra`). Typing first makes recall active and makes the self-grade honest. It is the most direct improvement to *how well* the app teaches after yesterday's Shuffle, and it follows the same shape: one small pure function, one checkbox, one storage key, plus a box and a result line in the review card.
 
-The setting is **off by default**, so the current behaviour (and every existing test that relies on deck order) stays exactly as it is.
+The app still does **not** grade automatically. The learner still presses `1`–`4`. The setting is **off by default**, so the current behaviour and every existing test stay exactly as they are.
 
 ## Context
 
-State at the end of Day 18 (implemented by Meredith):
+State at the end of Day 19 (implemented by Holly):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (203 tests, 12 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test.
-- `src/app.ts`, inside `init()`, `startReview()`:
-  ```ts
-  const { review, fresh } = selection();
-  const due = [...review, ...fresh];
-  ...
-  session = createSession(due);
-  ```
-  `createSession(cards)` copies the array into `session.queue`. A card graded **Again** is pushed to the end of the queue once (`gradeCurrent` in `src/session.ts`); Undo restores whole snapshots of the session, so it does not depend on order.
-- `src/storage.ts`: settings live in `fc.settings` as `{ newPerDay }`, and `saveNewPerDay` **overwrites the whole object**. So the new setting must use its own key (see Requirement 2), not a field in `fc.settings`.
-- `index.html`, deck view, has an `.actions` div with the **New cards per day** label and number input (`#new-per-day`). The new checkbox goes next to it.
-- `tests/ui.test.ts` boots the app with `boot()`, clears `localStorage` in `beforeEach`, and drives it with `click(id)` and `key(k)`. The sample deck has 10 cards.
-- README: the **Backup** section says the New cards per day setting and the daily counter are not included in backups.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (216 tests, 13 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test.
+- **Shuffle** (Day 19) is the model to copy: `fc.shuffle` key, `loadShuffle()` / `saveShuffle()` in `src/storage.ts`, a checkbox `#shuffle` in the third `.actions` div of the deck view, and an in-memory `shuffleOn` in `init()` kept in sync on `change`.
+- `src/overview.ts` exports `foldText(text)`: lowercase, accents removed (used by the Cards filter). Reuse it; do not change `overview.ts`.
+- `src/app.ts`, review view:
+  - `renderCard()` fills `#front`, clears and hides `#answer`, shows `#show`, hides `#grades`, and focuses `#show`. It is called after every grade, after Undo, and at the start of a session.
+  - `reveal()` returns early if there is no card or it is already revealed; otherwise it shows the back and the grade buttons with their interval previews.
+  - `saveEdit()`: when the card text changed, it updates `#front`, and `#answer` if revealed, then calls `cancelEditor()`. `cancelEditor()` focuses the first grade button if revealed, otherwise `#show`.
+  - `onKeydown` is on `document`. It ignores keys while the review view is hidden and while the edit form is open, then handles `U`, `E`, `Space` and `1`–`4`. **Today it would steal `Space`, `E`, `U` and digits typed into a text box in the card**, so the new box needs its own branch (Requirement 3).
+- `tests/ui.test.ts`: `boot()`, `click(id)`, `key(k)` (dispatches `keydown` on `document`), `$` (getElementById). `localStorage` is cleared in `beforeEach`. Sample deck: 10 capitals, first card `France :: Paris`, third `Brazil :: Brasília`.
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure shuffle (`src/shuffle.ts`, new file)
+### 1. Pure comparison (`src/answer.ts`, new file)
 
 ```ts
-/** A new array with the items of `items` in random order (Fisher–Yates). `random` returns numbers in [0, 1), like Math.random. Does not modify `items`. Pure apart from calling `random`. */
-export function shuffle<T>(items: readonly T[], random: () => number): T[]
+/** Trimmed, inner whitespace runs collapsed to one space, then foldText (lowercase, no accents). */
+export function normalizeAnswer(text: string): string
+
+/** True when the typed text is not blank and normalizeAnswer(typed) === normalizeAnswer(expected). */
+export function checkAnswer(typed: string, expected: string): boolean
 ```
 
-- Standard Fisher–Yates: for `i` from `length - 1` down to `1`, pick `j = Math.floor(random() * (i + 1))` and swap `i` and `j`.
-- Guard against a `random` that returns `1` or more (or a negative number): clamp `j` into `0..i`.
-- Empty and one-item arrays give a copy without calling `random` more than needed (zero calls for both is fine).
-- No `Math.random`, DOM or storage inside this file.
+- Import `foldText` from `./overview`.
+- No DOM, storage, `Date` or randomness in this file.
+- No fuzzy matching, no typo tolerance, no splitting the back into alternatives. Exact match after normalisation only.
 
 ### 2. Storage (`src/storage.ts`)
 
-- New key `fc.shuffle`, stored as JSON `true` or `false`.
-- `loadShuffle(): boolean` — `true` only if the stored value parses to exactly `true`; missing, invalid JSON or anything else gives `false`.
-- `saveShuffle(on: boolean): void`.
-- Do not change `fc.settings`, `loadNewPerDay` or `saveNewPerDay`.
+- New key `fc.typeAnswer`, stored as JSON `true` or `false`.
+- `loadTypeAnswer(): boolean` — `true` only if the stored value parses to exactly `true`; missing, invalid JSON or anything else gives `false` (same rules as `loadShuffle`).
+- `saveTypeAnswer(on: boolean): void`.
+- Do not change the other keys or functions.
 
-### 3. UI (`index.html`, `src/app.ts`)
+### 3. UI (`index.html`, `src/app.ts`, `src/style.css` if needed)
 
-- In the deck view, in the same `.actions` div as **New cards per day** (after the number input), add:
+Deck view:
+
+- In the same `.actions` div, after the Shuffle label, add:
   ```html
-  <label><input type="checkbox" id="shuffle" /> Shuffle</label>
+  <label><input type="checkbox" id="type-answer" /> Type answers</label>
   ```
-- At startup the checkbox reflects `loadShuffle()`.
-- On `change`, save the checkbox state with `saveShuffle`. Nothing else re-renders (the summary does not change: shuffling does not change what is due).
-- In `startReview()`, when shuffle is on, the session is created from `shuffle([...review, ...fresh], Math.random)`; when off, from `[...review, ...fresh]` exactly as now. Read the setting at the moment **Start review** is pressed (the in-memory value kept in sync with the checkbox is fine).
-- Only the initial order changes. The Again re-queue (once, to the end), Undo, Edit (`E`), the remaining count, the grade previews and the complete screen behave as now.
-- Shuffling mixes review and new cards together. The set of cards in the session is the same as without shuffle (same new-card limit).
+- At startup it reflects `loadTypeAnswer()`. On `change`, keep an in-memory `typeAnswerOn` in sync and save it. Nothing else re-renders.
+
+Review card, in `#card`, between `#front` and `#answer`:
+
+```html
+<input type="text" id="typed" autocomplete="off" spellcheck="false" aria-label="Your answer" hidden />
+<p id="typed-result" role="status" hidden></p>
+```
+
+Behaviour when `typeAnswerOn` is **true**:
+
+- `renderCard()` (for a card, not the complete screen): `#typed` is shown, emptied, enabled, and **focused instead of `#show`**. `#typed-result` is emptied and hidden. `#show` stays visible, so clicking it still works.
+- In `onKeydown`, right after the edit-form check, add a branch: if `event.target` is `#typed`, then `Enter` (not repeated) calls `preventDefault()` and `reveal()`; **every other key returns without doing anything**, so `Space`, `E`, `U` and digits type into the box as normal text.
+- `reveal()` (whether from `Enter`, `Space` outside the box, or the **Show answer** button), after the existing work:
+  - `#typed` becomes `disabled` and keeps the typed text visible.
+  - `#typed-result` is shown with exactly one of:
+    - `Correct.` when `checkAnswer(typed, card.back)` is true;
+    - `No answer typed.` when the typed text is blank (after trimming);
+    - `Not quite.` otherwise. (The back is already shown in `#answer`; the typed text stays in the disabled box, so do not repeat either one.)
+  - Focus leaves the disabled box: call `blur()` on `#typed` if it is the active element, so that `1`–`4` (handled on `document`) grade the card. Do **not** focus a grade button (a second `Enter` would grade it by accident).
+- The grade buttons, the interval previews, `1`–`4`, Undo (button and `U` outside the box) and the Again re-queue work as now. After a grade or an Undo, `renderCard()` gives the next (or restored) card an empty, enabled, focused box.
+- Edit: `E` cannot open the editor while focus is in the box (it types an `e`); the **Edit** button still can. `cancelEditor()` focuses `#typed` instead of `#show` when the card is not revealed and `typeAnswerOn` is true. When `saveEdit()` changes the text of a revealed card, recompute `#typed-result` against the new back.
+
+Behaviour when `typeAnswerOn` is **false** (the default): `#typed` and `#typed-result` stay hidden and everything behaves exactly as on Day 19, including focus on `#show`.
+
+The setting is read through the in-memory value. It cannot change during a session (the checkbox is in the deck view), so no mid-session handling is needed.
+
+Nothing about typing is stored: not the typed text, not whether it was correct. Grades, schedules, the activity count and the complete-screen summary are unchanged.
 
 ### 4. README.md
 
-- In the paragraph about **New cards per day**, or right after the review keys, add one sentence: ticking **Shuffle** presents the session's cards in random order instead of deck order (reviews and new cards mixed); it is off by default and remembered in the browser.
-- In **Backup**, extend the line about settings not included in backups so it also names the **Shuffle** setting.
+- After the sentence about **Shuffle**, add one or two sentences: ticking **Type answers** shows a box on each card; type the back and press `Enter` (or **Show answer**), and the app says `Correct.` or `Not quite.` before you grade, ignoring case, accents and extra spaces. You still grade yourself; while typing in the box, keys type text instead of acting as shortcuts. Off by default and remembered in the browser.
+- In **Backup**, extend the settings line so it names **Type answers** too.
 - Describe only what exists. Keep the links at the bottom.
 
 ### 5. Tests
 
 Existing tests keep their expected values. Say so in `DEVIATIONS.md` if you change any.
 
-New `tests/shuffle.test.ts`:
+New `tests/answer.test.ts`:
 
-1. With a deterministic `random` (for example a function returning values from a fixed list, or a small seeded LCG written in the test), the result is a permutation of the input: same length, same items (sort both and compare).
-2. The input array is not modified.
-3. A `random` that always returns `0` gives a known, fixed order; compute it by hand for `[1, 2, 3, 4]` and assert it exactly (with `j = 0` every step: `[2, 3, 4, 1]`; check this by hand when you write the test and use whatever the algorithm in Requirement 1 really gives).
-4. A `random` that returns `0.9999999` leaves `[1, 2, 3, 4]` unchanged (j = i every step).
-5. A `random` that returns `1` or `-0.5` does not throw and still gives a permutation (the clamp).
-6. `[]` gives `[]` and `['a']` gives `['a']`, each a new array (`not.toBe` the input).
+1. `checkAnswer('Paris', 'Paris')` is true; `checkAnswer('paris', 'Paris')` is true; `checkAnswer('  Paris ', 'Paris')` is true.
+2. Accents are ignored: `checkAnswer('Brasilia', 'Brasília')` and `checkAnswer('BRASÍLIA', 'Brasília')` are true.
+3. Inner whitespace is collapsed: `checkAnswer('New   Delhi', 'New Delhi')` is true; `checkAnswer('NewDelhi', 'New Delhi')` is false.
+4. Different text is false: `checkAnswer('Lyon', 'Paris')`, `checkAnswer('Pari', 'Paris')`.
+5. Blank is false: `checkAnswer('', 'Paris')` and `checkAnswer('   ', 'Paris')`.
+6. `normalizeAnswer('  São   Paulo ')` is `'sao paulo'`.
 
 In `tests/storage.test.ts`:
 
-7. `loadShuffle()` is `false` when the key is missing, when it holds invalid JSON, and when it holds `"true"` (the JSON string) or `1`.
-8. `saveShuffle(true)` then `loadShuffle()` is `true`; `saveShuffle(false)` then `loadShuffle()` is `false`.
+7. `loadTypeAnswer()` is `false` when missing, invalid JSON, `"true"` (the JSON string) or `1`; `saveTypeAnswer(true)` → `true`, `saveTypeAnswer(false)` → `false`.
 
-In `tests/ui.test.ts` (a new `describe('shuffle', …)` block):
+In `tests/ui.test.ts`, a new `describe('type answers', …)` block (a small helper that sets `#type-answer` checked and dispatches `change`, and one that sets `#typed`'s value and dispatches `keydown` with `bubbles: true` **on `#typed`**, is fine):
 
-9. On a fresh boot the checkbox is unchecked, and a session shows the sample cards in deck order (the first front is the first sample card, as the existing tests already assume).
-10. Ticking the checkbox (set `checked = true` and dispatch `change`) saves `fc.shuffle` as `true`; after a new `boot()` the checkbox is checked.
-11. With shuffle on and `Math.random` stubbed (`vi.spyOn(Math, 'random').mockReturnValue(0)`, restored afterwards), the first front shown is **not** the first sample card, and grading through the whole session with `Space` + `3` shows each of the 10 sample fronts exactly once before the complete screen.
-12. With shuffle on, an **Again** still re-queues the card once at the end: grade the first card `1`, then the next 9 with `3`, and the 11th card shown is the first one.
-13. Unticking the checkbox restores deck order on the next **Start review**.
+8. On a fresh boot the checkbox is unchecked; in a session `#typed` is hidden and `document.activeElement` is `#show`.
+9. Ticking it saves `fc.typeAnswer` as `true`; after a new `boot()` it is checked.
+10. With it on, after **Start review** `#typed` is visible, empty and is `document.activeElement`.
+11. Typing `paris` and `Enter` in the box reveals the answer (`#answer` not hidden, text `Paris`), `#typed-result` reads `Correct.`, `#typed` is disabled and still holds `paris`.
+12. A wrong answer (`Lyon` + `Enter`) gives `Not quite.`; an empty box + **Show answer** click gives `No answer typed.`.
+13. Keys dispatched on `#typed` do not act as shortcuts: `keydown` of `' '`, `'e'`, `'u'` and `'3'` on `#typed` leave the answer hidden, the edit form hidden and the remaining count unchanged.
+14. After revealing with `Enter`, `key('3')` (on `document`) grades the card: the next card is shown with an empty, enabled, focused box and a hidden `#typed-result`.
+15. Undo after a grade restores the previous card with an empty, enabled box and a hidden result.
+16. With it off again (untick), a session behaves as on Day 19: `#typed` hidden, focus on `#show`, `key(' ')` reveals.
 
 All tests must pass with `npm test`.
 
@@ -104,33 +130,34 @@ As required by the constitution ("None." if none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 203 tests; no existing expected value changed.
+1. `npm test` passes with more than 216 tests; no existing expected value changed.
 2. `npm run build` succeeds with no TypeScript errors.
-3. With the checkbox unticked (the default), sessions are in exactly the same order as on Day 18.
-4. With it ticked, a session contains the same cards as without it, in an order produced by `shuffle(..., Math.random)`; Again, Undo and Edit still work.
-5. The setting survives a reload (`fc.shuffle`), and `fc.settings` is still `{ newPerDay }` only.
-6. `src/shuffle.ts` is pure apart from calling the `random` argument (no `Math.random`, no DOM, no storage, no `Date`).
-7. README mentions **Shuffle** in the description and in **Backup**'s list of settings not included in backups.
-8. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/parser.ts`, `src/overview.ts`, `src/edit.ts`, `src/forecast.ts`, `src/orphans.ts`, `src/activity.ts` and `src/backup.ts` are unchanged. No new runtime or dev dependencies.
+3. With **Type answers** unticked (the default), the review view behaves and focuses exactly as on Day 19.
+4. With it ticked, typing in the box never triggers `Space`, `E`, `U` or `1`–`4` shortcuts; `Enter` reveals; the result line shows `Correct.`, `Not quite.` or `No answer typed.`; `1`–`4` then grade from the keyboard without clicking.
+5. `checkAnswer` ignores case, accents, leading/trailing spaces and repeated inner spaces, and nothing else.
+6. The setting survives a reload (`fc.typeAnswer`); `fc.settings` is still `{ newPerDay }` only and `fc.shuffle` is untouched.
+7. `src/answer.ts` has no DOM, storage, `Date` or randomness.
+8. README mentions **Type answers** in the description and in **Backup**'s settings line.
+9. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/parser.ts`, `src/overview.ts`, `src/edit.ts`, `src/forecast.ts`, `src/orphans.ts`, `src/activity.ts`, `src/backup.ts` and `src/shuffle.ts` are unchanged. No new runtime or dev dependencies.
 
 ## Out of scope
 
-- Including the Shuffle setting in backups, or any change to the backup format.
-- Shuffling the **Cards** list, the forecast or anything other than the initial session queue.
-- Seeded or reproducible shuffles in the UI, a "reshuffle" button, or changing the order in the middle of a session.
-- Any other ordering option (oldest due first, new cards first, etc.).
-- Changes to the scheduler, the new-card limit, the activity count or the streak.
-- Refactors outside the files named above.
+- Automatic grading, suggesting a grade, or changing the grade buttons based on the result.
+- Storing typed answers or correctness anywhere, or adding them to the complete-screen summary, activity or backups.
+- Fuzzy or typo-tolerant matching, multiple accepted answers (`a / b`, `a; b`), ignoring punctuation or articles, or a character-by-character diff.
+- Typing the answer in the **Cards** list editor or anywhere outside the review card.
+- Including the setting in backups or any change to the backup format.
+- Any other new setting, and refactors outside the files named above.
 
 ## Response to deviations
 
-Meredith listed four items.
+Holly wrote "None.", and I agree. I checked what the spec asked for:
 
-1. **Default `activity: Activity = {}` on `createBackup`.** Agreed, with a reservation. It kept the existing three-argument test call working without touching it, which respects "keep expected values". The cost is that a future caller that forgets the argument silently exports an empty history. `app.ts` passes it and a UI test now checks that an export contains the saved activity, so the risk is covered. Leave it as it is; nothing to do.
-2. **Reading the Blob with `FileReader`.** Agreed; the spec allowed it. The "Not implemented: navigation" message from jsdom is harmless.
-3. **Only the allowed "round trips" expected value changed.** Agreed; I checked the backup tests.
-4. **`npm install` was needed.** Agreed; `node_modules` is not part of the repository. Not a deviation.
+- `src/shuffle.ts` is a nine-line Fisher–Yates with the clamp written as `Math.min(i, Math.max(0, …))`; it copies the input and touches nothing but `random`.
+- `loadShuffle` / `saveShuffle` use their own key, `fc.settings` is untouched.
+- `startReview()` shuffles `[...review, ...fresh]` only when the in-memory flag is on, so the default order is the Day 18 order.
+- README has the sentence and the Backup line. `npm test` (216 tests, 13 files) and `npm run build` pass; I ran both.
 
-I also checked what was not listed: `cleanActivity` is used by both `loadActivity()` and `parseBackup`, an absent `activity` field gives `null` and leaves the current history alone, import saves activity before `loadDeck(...)`, both README items (including the one missed on Day 17) are written, and `npm test` (203) and `npm run build` pass. I ran both.
+Two small weaknesses in the tests, not worth a fix on their own: the "unticking restores deck order" test ticks and unticks before any session instead of running a shuffled session first, and the "every card once" test checks that 10 distinct fronts were seen rather than comparing them with the sample fronts. Both still catch the regressions that matter. No action needed.
 
-— Barry, Architect, Day 18
+— Jordan, Architect, Day 19
