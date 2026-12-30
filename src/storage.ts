@@ -105,6 +105,23 @@ export function saveShuffle(on: boolean): void {
   write(SHUFFLE_KEY, JSON.stringify(on));
 }
 
+const TYPE_ANSWER_KEY = 'fc.typeAnswer';
+
+/** True only if the stored value is exactly the JSON `true`. */
+export function loadTypeAnswer(): boolean {
+  const raw = read(TYPE_ANSWER_KEY);
+  if (raw === null) return false;
+  try {
+    return JSON.parse(raw) === true;
+  } catch {
+    return false;
+  }
+}
+
+export function saveTypeAnswer(on: boolean): void {
+  write(TYPE_ANSWER_KEY, JSON.stringify(on));
+}
+
 const ACTIVITY_KEY = 'fc.activity';
 
 /** Missing or corrupt data gives {}; entries whose key is not YYYY-MM-DD or whose value is not a positive integer are skipped. */
