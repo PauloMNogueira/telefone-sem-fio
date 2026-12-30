@@ -8,6 +8,8 @@ import {
   loadNewPerDay,
   loadShuffle,
   saveShuffle,
+  loadTypeAnswer,
+  saveTypeAnswer,
   loadNewSeen,
   loadStates,
   saveActivity,
@@ -32,6 +34,7 @@ import {
   reveal as revealSession,
   type Session,
 } from './session';
+import { checkAnswer } from './answer';
 import { shuffle } from './shuffle';
 import { SAMPLE_DECK } from './sample';
 import './style.css';
@@ -60,6 +63,7 @@ export function init(): () => void {
   const importFile = element<HTMLInputElement>('import-file');
   const newPerDayInput = element<HTMLInputElement>('new-per-day');
   const shuffleInput = element<HTMLInputElement>('shuffle');
+  const typeAnswerInput = element<HTMLInputElement>('type-answer');
   const summary = element('summary');
   const activityLine = element('activity');
   const errorList = element('errors');
@@ -82,6 +86,8 @@ export function init(): () => void {
   const remainingText = element('remaining');
   const front = element('front');
   const answer = element('answer');
+  const typed = element<HTMLInputElement>('typed');
+  const typedResult = element('typed-result');
   const showButton = element<HTMLButtonElement>('show');
   const gradeButtons = element('grades');
   const completePanel = element('complete');
@@ -109,6 +115,8 @@ export function init(): () => void {
   newPerDayInput.value = String(newPerDay);
   let shuffleOn = loadShuffle();
   shuffleInput.checked = shuffleOn;
+  let typeAnswerOn = loadTypeAnswer();
+  typeAnswerInput.checked = typeAnswerOn;
 
   function selection(): ReturnType<typeof selectToday> {
     const day = todayString(new Date());
@@ -370,7 +378,19 @@ export function init(): () => void {
     answer.hidden = true;
     showButton.hidden = false;
     gradeButtons.hidden = true;
-    showButton.focus();
+    typed.value = '';
+    typed.disabled = false;
+    typed.hidden = !typeAnswerOn;
+    typedResult.textContent = '';
+    typedResult.hidden = true;
+    if (typeAnswerOn) typed.focus();
+    else showButton.focus();
+  }
+
+  function renderTypedResult(back: string): void {
+    typedResult.textContent =
+      typed.value.trim() === '' ? 'No answer typed.' : checkAnswer(typed.value, back) ? 'Correct.' : 'Not quite.';
+    typedResult.hidden = false;
   }
 
   function reveal(): void {
@@ -385,6 +405,11 @@ export function init(): () => void {
     for (const button of gradeButtons.querySelectorAll<HTMLButtonElement>('button')) {
       const span = button.querySelector('.interval');
       if (span) span.textContent = formatInterval(previews[button.dataset.grade as Grade]);
+    }
+    if (typeAnswerOn) {
+      typed.disabled = true;
+      renderTypedResult(card.back);
+      if (document.activeElement === typed) typed.blur();
     }
   }
 
@@ -408,6 +433,7 @@ export function init(): () => void {
   function cancelEditor(): void {
     closeEditor();
     if (isRevealed(session)) gradeButtons.querySelector<HTMLButtonElement>('button')?.focus();
+    else if (typeAnswerOn) typed.focus();
     else showButton.focus();
   }
 
@@ -429,7 +455,10 @@ export function init(): () => void {
       history.length = 0;
       undoButton.disabled = true;
       front.textContent = result.card.front;
-      if (isRevealed(session)) answer.textContent = result.card.back;
+      if (isRevealed(session)) {
+        answer.textContent = result.card.back;
+        if (typeAnswerOn) renderTypedResult(result.card.back);
+      }
     }
     cancelEditor();
   }
@@ -506,6 +535,10 @@ export function init(): () => void {
     shuffleOn = shuffleInput.checked;
     saveShuffle(shuffleOn);
   });
+  typeAnswerInput.addEventListener('change', () => {
+    typeAnswerOn = typeAnswerInput.checked;
+    saveTypeAnswer(typeAnswerOn);
+  });
   newPerDayInput.addEventListener('change', () => {
     const entered = newPerDayInput.value.trim() === '' ? NaN : Number(newPerDayInput.value);
     if (Number.isFinite(entered)) newPerDay = Math.min(9999, Math.max(0, Math.floor(entered)));
@@ -556,6 +589,13 @@ export function init(): () => void {
     if (reviewView.hidden) return;
     if (!editForm.hidden) {
       if (event.key === 'Escape') cancelEditor();
+      return;
+    }
+    if (event.target === typed) {
+      if (event.key === 'Enter' && !event.repeat) {
+        event.preventDefault();
+        reveal();
+      }
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;

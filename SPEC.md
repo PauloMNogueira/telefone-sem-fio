@@ -2,162 +2,164 @@
 
 ## Day
 
-Spec for Day 20 of 30.
+Spec for Day 21 of 30.
 
 ## Goal
 
-Add an opt-in **Type answers** setting. When it is on, each review card shows a text box: the learner types what they think the back is, presses `Enter` (or **Show answer**), and the app says whether the typed text matches the back before they grade.
+Let the learner **study one section of the deck**. A line starting with `#` is already ignored by the parser; from today it also works as a section heading for the cards below it. When the deck has two or more named sections, a **Study** dropdown in the deck view picks `All cards` or one section. The due counts, **Start review** and the "Next review" lines then use only that section's cards.
 
-Today the app trusts the learner to judge their own recall. Learners are generous with themselves ("I knew that"), especially with spelling (`Brasília` vs `Brasilia`, `Canberra` vs `Camberra`). Typing first makes recall active and makes the self-grade honest. It is the most direct improvement to *how well* the app teaches after yesterday's Shuffle, and it follows the same shape: one small pure function, one checkbox, one storage key, plus a box and a result line in the review card.
-
-The app still does **not** grade automatically. The learner still presses `1`–`4`. The setting is **off by default**, so the current behaviour and every existing test stay exactly as they are.
+Today a deck is all or nothing. A learner who keeps capitals, verbs and chemistry in one textarea cannot do just the verbs before a test. That is the usual reason people want several decks. Sections give them most of that from the text they already write, with no new card format, no new card identity and no schedule changes. The work is one small pure module, one dropdown and one storage key. Like Shuffle and Type answers, it does nothing until the learner uses it: a deck with fewer than two named sections looks and behaves exactly as on Day 20.
 
 ## Context
 
-State at the end of Day 19 (implemented by Holly):
+State at the end of Day 20 (implemented by Jan):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (216 tests, 13 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test.
-- **Shuffle** (Day 19) is the model to copy: `fc.shuffle` key, `loadShuffle()` / `saveShuffle()` in `src/storage.ts`, a checkbox `#shuffle` in the third `.actions` div of the deck view, and an in-memory `shuffleOn` in `init()` kept in sync on `change`.
-- `src/overview.ts` exports `foldText(text)`: lowercase, accents removed (used by the Cards filter). Reuse it; do not change `overview.ts`.
-- `src/app.ts`, review view:
-  - `renderCard()` fills `#front`, clears and hides `#answer`, shows `#show`, hides `#grades`, and focuses `#show`. It is called after every grade, after Undo, and at the start of a session.
-  - `reveal()` returns early if there is no card or it is already revealed; otherwise it shows the back and the grade buttons with their interval previews.
-  - `saveEdit()`: when the card text changed, it updates `#front`, and `#answer` if revealed, then calls `cancelEditor()`. `cancelEditor()` focuses the first grade button if revealed, otherwise `#show`.
-  - `onKeydown` is on `document`. It ignores keys while the review view is hidden and while the edit form is open, then handles `U`, `E`, `Space` and `1`–`4`. **Today it would steal `Space`, `E`, `U` and digits typed into a text box in the card**, so the new box needs its own branch (Requirement 3).
-- `tests/ui.test.ts`: `boot()`, `click(id)`, `key(k)` (dispatches `keydown` on `document`), `$` (getElementById). `localStorage` is cleared in `beforeEach`. Sample deck: 10 capitals, first card `France :: Paris`, third `Brazil :: Brasília`.
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (233 tests, 15 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test. `tsconfig.json` includes `tests`, so `npm run build` also type-checks the tests.
+- `src/parser.ts`: `parseDeck(text)` returns `{ cards, errors }`. A `Card` is `{ id, front, back, line }` (1-based line). Lines whose trimmed text starts with `#` are skipped. **Do not change `Card` or the parser today.** `src/edit.ts` builds `Card` objects by hand, and adding a field would ripple through it and through the tests. Compute sections separately from the deck text (Requirement 1).
+- The sample deck (`src/sample.ts`) has exactly one heading, `# World capitals: one card per line, written as "front :: back"`. With the "two or more named sections" rule the dropdown stays hidden for it, so the existing UI tests are not affected.
+- `src/app.ts`, `init()`:
+  - `loadDeck(text)` parses the text, sets `cards` and `loadedText`, then calls `renderSummary()`. It runs on **Load**, at startup when there is saved text, after an import, after an edit (`saveEdit()` and the list editor) and after a delete.
+  - `selection()` calls `selectToday(cards, states, day, newPerDay, loadNewSeen(day))`. Both `renderSummary()` and `startReview()` use it.
+  - `nextReview(cards, …)` is called in two places: `renderSummary()` (when nothing is due) and `renderCard()` (on the complete screen).
+  - The settings follow one pattern: `loadShuffle()` / `saveShuffle()` in `src/storage.ts` with key `fc.shuffle`, and an in-memory `shuffleOn` in `init()` kept in sync on `change`. Copy it.
+- `tests/ui.test.ts` and `tests/typed-ui.test.ts` each have a `boot()` helper; `localStorage` is cleared in `beforeEach`. To use your own deck in a UI test, set `#deck-text`'s value, then click `#load`.
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Pure comparison (`src/answer.ts`, new file)
+### 1. Pure sections (`src/sections.ts`, new file)
 
 ```ts
-/** Trimmed, inner whitespace runs collapsed to one space, then foldText (lowercase, no accents). */
-export function normalizeAnswer(text: string): string
+import type { Card } from './parser';
 
-/** True when the typed text is not blank and normalizeAnswer(typed) === normalizeAnswer(expected). */
-export function checkAnswer(typed: string, expected: string): boolean
+/** The text of a heading line: leading '#' characters removed, then trimmed. */
+export function headingText(line: string): string
+
+/**
+ * Card id -> name of the nearest heading line above the card's line in `text`
+ * ('' if there is none, or if that heading's text is empty).
+ * A heading line is a line whose trimmed text starts with '#'.
+ */
+export function cardSections(text: string, cards: Card[]): Map<string, string>
+
+/** Distinct non-empty section names of `cards`, in order of first appearance in `cards`. */
+export function sectionNames(cards: Card[], sections: Map<string, string>): string[]
+
+/** `name === ''` gives all cards; otherwise only the cards whose section is exactly `name`. Keeps order. */
+export function cardsInSection(cards: Card[], sections: Map<string, string>, name: string): Card[]
 ```
 
-- Import `foldText` from `./overview`.
-- No DOM, storage, `Date` or randomness in this file.
-- No fuzzy matching, no typo tolerance, no splitting the back into alternatives. Exact match after normalisation only.
+- Split `text` into lines with the same rule as the parser: `/\r\n|\r|\n/`. A card's line is `card.line` (1-based).
+- Every `#` line is a heading, including the sample deck's first line. A heading with no text (`#`, `##  `) ends the current section: the cards below it, until the next heading, have section `''`.
+- Names are compared exactly (case and accents matter). Two headings with the same text form one section, so `sectionNames` lists the name once.
+- A heading with no cards under it gives no name, because `sectionNames` starts from the cards.
+- No DOM, storage, `Date` or randomness in this file. Do not change `parser.ts`.
 
 ### 2. Storage (`src/storage.ts`)
 
-- New key `fc.typeAnswer`, stored as JSON `true` or `false`.
-- `loadTypeAnswer(): boolean` — `true` only if the stored value parses to exactly `true`; missing, invalid JSON or anything else gives `false` (same rules as `loadShuffle`).
-- `saveTypeAnswer(on: boolean): void`.
+- New key `fc.section`, stored as a JSON string.
+- `loadSection(): string` returns the stored value if it parses to a string; missing, invalid JSON or any other type gives `''`.
+- `saveSection(name: string): void`.
 - Do not change the other keys or functions.
 
 ### 3. UI (`index.html`, `src/app.ts`, `src/style.css` if needed)
 
-Deck view:
-
-- In the same `.actions` div, after the Shuffle label, add:
-  ```html
-  <label><input type="checkbox" id="type-answer" /> Type answers</label>
-  ```
-- At startup it reflects `loadTypeAnswer()`. On `change`, keep an in-memory `typeAnswerOn` in sync and save it. Nothing else re-renders.
-
-Review card, in `#card`, between `#front` and `#answer`:
+Deck view, right after the first `.actions` div (the one with **Load** and **Start review**):
 
 ```html
-<input type="text" id="typed" autocomplete="off" spellcheck="false" aria-label="Your answer" hidden />
-<p id="typed-result" role="status" hidden></p>
+<div id="section-picker" class="actions" hidden>
+  <label for="section">Study</label>
+  <select id="section"></select>
+</div>
 ```
 
-Behaviour when `typeAnswerOn` is **true**:
+In `init()`:
 
-- `renderCard()` (for a card, not the complete screen): `#typed` is shown, emptied, enabled, and **focused instead of `#show`**. `#typed-result` is emptied and hidden. `#show` stays visible, so clicking it still works.
-- In `onKeydown`, right after the edit-form check, add a branch: if `event.target` is `#typed`, then `Enter` (not repeated) calls `preventDefault()` and `reveal()`; **every other key returns without doing anything**, so `Space`, `E`, `U` and digits type into the box as normal text.
-- `reveal()` (whether from `Enter`, `Space` outside the box, or the **Show answer** button), after the existing work:
-  - `#typed` becomes `disabled` and keeps the typed text visible.
-  - `#typed-result` is shown with exactly one of:
-    - `Correct.` when `checkAnswer(typed, card.back)` is true;
-    - `No answer typed.` when the typed text is blank (after trimming);
-    - `Not quite.` otherwise. (The back is already shown in `#answer`; the typed text stays in the disabled box, so do not repeat either one.)
-  - Focus leaves the disabled box: call `blur()` on `#typed` if it is the active element, so that `1`–`4` (handled on `document`) grade the card. Do **not** focus a grade button (a second `Enter` would grade it by accident).
-- The grade buttons, the interval previews, `1`–`4`, Undo (button and `U` outside the box) and the Again re-queue work as now. After a grade or an Undo, `renderCard()` gives the next (or restored) card an empty, enabled, focused box.
-- Edit: `E` cannot open the editor while focus is in the box (it types an `e`); the **Edit** button still can. `cancelEditor()` focuses `#typed` instead of `#show` when the card is not revealed and `typeAnswerOn` is true. When `saveEdit()` changes the text of a revealed card, recompute `#typed-result` against the new back.
-
-Behaviour when `typeAnswerOn` is **false** (the default): `#typed` and `#typed-result` stay hidden and everything behaves exactly as on Day 19, including focus on `#show`.
-
-The setting is read through the in-memory value. It cannot change during a session (the checkbox is in the deck view), so no mid-session handling is needed.
-
-Nothing about typing is stored: not the typed text, not whether it was correct. Grades, schedules, the activity count and the complete-screen summary are unchanged.
+- Keep an in-memory `sectionChoice = loadSection()` and a `sections` map, recomputed in `loadDeck()` from the text being loaded: `cardSections(text, cards)`.
+- The **effective section** is `sectionChoice` if it is one of `sectionNames(cards, sections)`, otherwise `''` (All cards). If the stored name is missing from the loaded deck, use All cards **without** overwriting `fc.section`, so restoring the heading brings the choice back.
+- In `loadDeck()`, rebuild the dropdown options. The first option has value `""` and text `All cards`; then one option per section name, with the name as both value and text, in `sectionNames` order. Its value is the effective section. `#section-picker` is shown only when there are **two or more** names, otherwise hidden.
+- On `change` of `#section`: set `sectionChoice` to its value, `saveSection(sectionChoice)`, then `renderSummary()`.
+- `selection()` passes `cardsInSection(cards, sections, effective)` instead of `cards` to `selectToday`. Then the summary's due counts, `W new waiting for later days.`, **Start review** (enabled or disabled) and the session's cards all follow the section.
+- The two `nextReview(...)` calls also use the section's cards, so "Next review" talks about the cards being studied.
+- `renderSummary()`: when the effective section is not `''`, the summary starts with `Section "NAME": ` and the rest uses the section's card count. Example: `Section "Verbs": 3 cards, 3 due today (0 review, 3 new).` With All cards the text is exactly as on Day 20, starting with the whole deck's `N cards`.
+- Unchanged and still whole-deck: the **Cards** list and its filter, **Reviews coming up**, the orphans line, the "Reviewed today" line and streak, and the new-cards-per-day limit and counter (one daily counter shared by all sections).
+- The dropdown changes nothing during a session (it is in the deck view). If the learner edits a card during a review and the edit moves it under another heading, nothing special happens: the session goes on with its cards.
+- An edit or delete re-runs `loadDeck()`, so the options and the effective section are recomputed. That is enough.
 
 ### 4. README.md
 
-- After the sentence about **Shuffle**, add one or two sentences: ticking **Type answers** shows a box on each card; type the back and press `Enter` (or **Show answer**), and the app says `Correct.` or `Not quite.` before you grade, ignoring case, accents and extra spaces. You still grade yourself; while typing in the box, keys type text instead of acting as shortcuts. Off by default and remembered in the browser.
-- In **Backup**, extend the settings line so it names **Type answers** too.
+- After the **Card format** bullet about `#` lines, say that a `#` line also starts a section named after its text (a `#` line with no text ends it). When a deck has two or more sections, **Study** in the deck view picks **All cards** or one section, and the due counts, **Start review** and "Next review" then cover only that section. Schedules, the Cards list, the forecast and the new-cards-per-day limit stay whole-deck. The choice is remembered in the browser.
+- In **Backup**, add **Study** to the settings line that is not included in backups.
 - Describe only what exists. Keep the links at the bottom.
 
 ### 5. Tests
 
-Existing tests keep their expected values. Say so in `DEVIATIONS.md` if you change any.
+Existing tests keep their expected values. If you change any, say so in `DEVIATIONS.md`.
 
-New `tests/answer.test.ts`:
+New `tests/sections.test.ts`:
 
-1. `checkAnswer('Paris', 'Paris')` is true; `checkAnswer('paris', 'Paris')` is true; `checkAnswer('  Paris ', 'Paris')` is true.
-2. Accents are ignored: `checkAnswer('Brasilia', 'Brasília')` and `checkAnswer('BRASÍLIA', 'Brasília')` are true.
-3. Inner whitespace is collapsed: `checkAnswer('New   Delhi', 'New Delhi')` is true; `checkAnswer('NewDelhi', 'New Delhi')` is false.
-4. Different text is false: `checkAnswer('Lyon', 'Paris')`, `checkAnswer('Pari', 'Paris')`.
-5. Blank is false: `checkAnswer('', 'Paris')` and `checkAnswer('   ', 'Paris')`.
-6. `normalizeAnswer('  São   Paulo ')` is `'sao paulo'`.
+1. `headingText('## Verbs ')` is `'Verbs'`; `headingText('#')` is `''`.
+2. For `'# A\nx :: 1\ny :: 2\n# B\nz :: 3'`, `cardSections` maps the three cards to `A`, `A`, `B`.
+3. Cards before any heading, and cards after an empty `#` line, get `''`.
+4. Indented headings (`'   # A'`) count; `\r\n` line endings work.
+5. `sectionNames` lists each name once, in first-appearance order (`# A`, `# B`, `# A` again gives `['A', 'B']`), skips `''`, and skips a heading that has no cards under it.
+6. `cardsInSection(..., '')` returns all cards in order; `cardsInSection(..., 'B')` only B's; an unknown name returns `[]`.
 
 In `tests/storage.test.ts`:
 
-7. `loadTypeAnswer()` is `false` when missing, invalid JSON, `"true"` (the JSON string) or `1`; `saveTypeAnswer(true)` → `true`, `saveTypeAnswer(false)` → `false`.
+7. `loadSection()` is `''` when missing, invalid JSON, or `5`; `saveSection('Verbs')` then `loadSection()` gives `'Verbs'`.
 
-In `tests/ui.test.ts`, a new `describe('type answers', …)` block (a small helper that sets `#type-answer` checked and dispatches `change`, and one that sets `#typed`'s value and dispatches `keydown` with `bubbles: true` **on `#typed`**, is fine):
+New `tests/sections-ui.test.ts` (copy the `boot()` helper; duplicating it is fine). Use a deck with two sections, for example:
 
-8. On a fresh boot the checkbox is unchecked; in a session `#typed` is hidden and `document.activeElement` is `#show`.
-9. Ticking it saves `fc.typeAnswer` as `true`; after a new `boot()` it is checked.
-10. With it on, after **Start review** `#typed` is visible, empty and is `document.activeElement`.
-11. Typing `paris` and `Enter` in the box reveals the answer (`#answer` not hidden, text `Paris`), `#typed-result` reads `Correct.`, `#typed` is disabled and still holds `paris`.
-12. A wrong answer (`Lyon` + `Enter`) gives `Not quite.`; an empty box + **Show answer** click gives `No answer typed.`.
-13. Keys dispatched on `#typed` do not act as shortcuts: `keydown` of `' '`, `'e'`, `'u'` and `'3'` on `#typed` leave the answer hidden, the edit form hidden and the remaining count unchanged.
-14. After revealing with `Enter`, `key('3')` (on `document`) grades the card: the next card is shown with an empty, enabled, focused box and a hidden `#typed-result`.
-15. Undo after a grade restores the previous card with an empty, enabled box and a hidden result.
-16. With it off again (untick), a session behaves as on Day 19: `#typed` hidden, focus on `#show`, `key(' ')` reveals.
+```
+# Capitals
+France :: Paris
+Japan :: Tokyo
+# Verbs
+ser :: to be
+ter :: to have
+ir :: to go
+```
+
+8. With the sample deck loaded, `#section-picker` is hidden.
+9. With the two-section deck loaded, the picker is visible, the options are `All cards`, `Capitals`, `Verbs` (in that order), and `All cards` is selected. The summary starts with `5 cards, 5 due today`.
+10. Picking `Verbs` (set the value, dispatch `change`) saves `fc.section` as `"Verbs"`, and the summary reads `Section "Verbs": 3 cards, 3 due today (0 review, 3 new).`
+11. After picking `Verbs`, **Start review** gives a session of the 3 verb cards: `#remaining` reads `3 cards remaining` and the first front is `ser`.
+12. After a new `boot()`, with `fc.section` saved as `"Verbs"` and the deck saved, the dropdown shows `Verbs` and the summary has the `Section "Verbs"` prefix.
+13. If the loaded deck no longer has a `Verbs` heading (load a deck with `# Capitals` and `# Rivers` only), the dropdown shows `All cards`, the summary has no prefix, and `localStorage` still holds `"Verbs"`.
+14. "Next review" follows the section. Pick `Capitals`, start, and grade both cards `Good` (they come back tomorrow). Go back to the deck, pick `Verbs`, start, and grade all 3 cards `Easy` (new cards graded Easy come back in 4 days). The complete screen's "Next review" line then reads `Next review: in 4 days (…), 3 cards.`, not `tomorrow, 2 cards`. Back in the deck view with `Verbs` still picked, the summary shows the same next-review text.
 
 All tests must pass with `npm test`.
 
 ### 6. DEVIATIONS.md
 
-As required by the constitution ("None." if none).
+As the constitution requires ("None." if there are none).
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 216 tests; no existing expected value changed.
+1. `npm test` passes with more than 233 tests; no existing expected value changed.
 2. `npm run build` succeeds with no TypeScript errors.
-3. With **Type answers** unticked (the default), the review view behaves and focuses exactly as on Day 19.
-4. With it ticked, typing in the box never triggers `Space`, `E`, `U` or `1`–`4` shortcuts; `Enter` reveals; the result line shows `Correct.`, `Not quite.` or `No answer typed.`; `1`–`4` then grade from the keyboard without clicking.
-5. `checkAnswer` ignores case, accents, leading/trailing spaces and repeated inner spaces, and nothing else.
-6. The setting survives a reload (`fc.typeAnswer`); `fc.settings` is still `{ newPerDay }` only and `fc.shuffle` is untouched.
-7. `src/answer.ts` has no DOM, storage, `Date` or randomness.
-8. README mentions **Type answers** in the description and in **Backup**'s settings line.
-9. `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/parser.ts`, `src/overview.ts`, `src/edit.ts`, `src/forecast.ts`, `src/orphans.ts`, `src/activity.ts`, `src/backup.ts` and `src/shuffle.ts` are unchanged. No new runtime or dev dependencies.
+3. A deck with fewer than two named sections (including the sample deck) looks and behaves exactly as on Day 20.
+4. With a section picked, the summary counts, **Start review**, the session and both "Next review" lines cover only that section; the Cards list, forecast, orphans and activity line still cover the whole deck.
+5. The choice survives a reload (`fc.section`). A stored name missing from the deck falls back to All cards without being overwritten.
+6. `src/sections.ts` has no DOM, storage, `Date` or randomness.
+7. README describes sections in **Card format** and names **Study** in **Backup**'s settings line.
+8. `src/parser.ts`, `src/edit.ts`, `src/scheduler.ts`, `src/session.ts`, `src/today.ts`, `src/overview.ts`, `src/forecast.ts`, `src/orphans.ts`, `src/activity.ts`, `src/backup.ts`, `src/shuffle.ts` and `src/answer.ts` are unchanged. No new runtime or dev dependencies.
 
 ## Out of scope
 
-- Automatic grading, suggesting a grade, or changing the grade buttons based on the result.
-- Storing typed answers or correctness anywhere, or adding them to the complete-screen summary, activity or backups.
-- Fuzzy or typo-tolerant matching, multiple accepted answers (`a / b`, `a; b`), ignoring punctuation or articles, or a character-by-character diff.
-- Typing the answer in the **Cards** list editor or anywhere outside the review card.
-- Including the setting in backups or any change to the backup format.
-- Any other new setting, and refactors outside the files named above.
+- Changing the `Card` type, card ids, the parser or the deck format beyond reading `#` lines as headings.
+- Per-section schedules, per-section new-card limits or counters, or per-section activity and streaks.
+- Picking several sections at once, nested sections (`#` vs `##` mean the same), or tags.
+- Section filtering in the **Cards** list, the forecast or the orphans line, or showing a section column.
+- Choosing or changing the section during a review, or showing the section name in the review card.
+- Including the choice in backups, or any change to the backup format.
+- Any other setting, and refactors outside the files named above.
 
 ## Response to deviations
 
-Holly wrote "None.", and I agree. I checked what the spec asked for:
+Jan wrote one deviation: the UI tests for items 8–16 are in a new file, `tests/typed-ui.test.ts`, with a copy of `boot()`, instead of a `describe` block in `tests/ui.test.ts`. **I agree.** The spec said a block "in `tests/ui.test.ts`", but a separate file keeps a large file from growing, and the behaviour tested is the same. I read all nine tests. They check what the spec asked for, and test 16 adds a useful check that the result line stays hidden. Today's spec asks for a separate file on purpose, for the same reason.
 
-- `src/shuffle.ts` is a nine-line Fisher–Yates with the clamp written as `Math.min(i, Math.max(0, …))`; it copies the input and touches nothing but `random`.
-- `loadShuffle` / `saveShuffle` use their own key, `fc.settings` is untouched.
-- `startReview()` shuffles `[...review, ...fresh]` only when the in-memory flag is on, so the default order is the Day 18 order.
-- README has the sentence and the Backup line. `npm test` (216 tests, 13 files) and `npm run build` pass; I ran both.
+The other two notes need no action. Checking that the next front is not `France` is enough to prove a grade happened. No existing expected value changed: 233 tests pass, up from 216. I also read the code. `reveal()` disables and blurs the box and does not focus a grade button. `onKeydown` returns for every key whose target is `#typed` except `Enter`. `cancelEditor()` and `saveEdit()` handle the box as the spec says. `src/answer.ts` is pure. Off by default, the Day 19 focus on `#show` is kept.
 
-Two small weaknesses in the tests, not worth a fix on their own: the "unticking restores deck order" test ticks and unticks before any session instead of running a shuffled session first, and the "every card once" test checks that 10 distinct fronts were seen rather than comparing them with the sample fronts. Both still catch the regressions that matter. No action needed.
-
-— Jordan, Architect, Day 19
+— Priya, Architect, Day 20

@@ -17,7 +17,7 @@ The deck view also has a collapsible **Cards** list showing each loaded card's l
 
 When the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back.
 
-Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups. Ticking **Shuffle** presents the session's cards in random order instead of deck order (reviews and new cards mixed); it is off by default and remembered in the browser.
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups. Ticking **Shuffle** presents the session's cards in random order instead of deck order (reviews and new cards mixed); it is off by default and remembered in the browser. Ticking **Type answers** shows a box on each card: type the back and press `Enter` (or **Show answer**), and the app says `Correct.` or `Not quite.` before you grade, ignoring case, accents and extra spaces. You still grade yourself; while typing in the box, keys type text instead of acting as shortcuts. It is off by default and remembered in the browser.
 
 ## Test and build
 
@@ -50,7 +50,7 @@ Your progress lives only in this browser's `localStorage`. Clearing site data or
 
 - **Export backup** downloads `flashcards-backup-YYYY-MM-DD.json`, containing the saved deck text, the schedule of every card and the per-day review counts behind "Reviewed today" and the streak.
 - **Import backup** reads such a file and, after you confirm, **replaces** the current deck and all progress with it (nothing is merged); the review counts are replaced too, unless the file was made before they were included, in which case the current ones stay. An invalid file shows an error and changes nothing.
-- The **New cards per day** and **Shuffle** settings and the daily new-card counter are kept only in the browser and are not included in backups.
+- The **New cards per day**, **Shuffle** and **Type answers** settings and the daily new-card counter are kept only in the browser and are not included in backups.
 
 ## Links
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadActivity, saveActivity, loadNewPerDay, loadNewSeen, saveNewPerDay, saveNewSeen, loadShuffle, saveShuffle } from '../src/storage';
+import { loadActivity, saveActivity, loadNewPerDay, loadNewSeen, saveNewPerDay, saveNewSeen, loadShuffle, saveShuffle, loadTypeAnswer, saveTypeAnswer } from '../src/storage';
 
 beforeEach(() => localStorage.clear());
 
@@ -61,6 +61,22 @@ describe('fc.activity', () => {
     const raw = { 'bad-key': 3, '2026-12-26': -1, '2026-12-25': 1.5, '2026-12-24': 2, '2026-12-23': 0 };
     localStorage.setItem('fc.activity', JSON.stringify(raw));
     expect(loadActivity()).toEqual({ '2026-12-24': 2 });
+  });
+});
+
+describe('fc.typeAnswer', () => {
+  it('is false when missing, invalid, or not exactly true', () => {
+    expect(loadTypeAnswer()).toBe(false);
+    for (const raw of ['nope', '"true"', '1']) {
+      localStorage.setItem('fc.typeAnswer', raw);
+      expect(loadTypeAnswer()).toBe(false);
+    }
+  });
+  it('round-trips', () => {
+    saveTypeAnswer(true);
+    expect(loadTypeAnswer()).toBe(true);
+    saveTypeAnswer(false);
+    expect(loadTypeAnswer()).toBe(false);
   });
 });
 
