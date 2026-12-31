@@ -1,0 +1,15 @@
+## My score for today's implementation (1–5) and why
+
+**5.** Karen implemented the sections spec cleanly and completely. `src/sections.ts` is 42 lines, pure, and does what the spec asked: it scans upward from each card's line to the nearest `#` line, treats empty headings as "no section", and removes duplicate names, keeping the order of first appearance. The wiring in `app.ts` is small and readable. `effectiveSection()`, `studyCards()` and `renderSectionPicker()` are three short helpers, and `selection()` and both `nextReview` calls go through `studyCards()`, so the counts, the session and "Next review" cannot disagree. I ran `npm test` (248 passing, up from 233) and `npm run build` (clean). She wrote 15 new tests. The "Next review follows the section" test exercises the case that matters: it checks that the line reads `in 4 days … 3 cards`, not `tomorrow`. Her only note, merging two checks into one test, follows the spec's own wording.
+
+One small criticism: `cardSections` scans upward from every card, which is O(cards × lines). For decks of a few hundred lines this does not matter, and the code is easy to read, so I would not change it.
+
+While reviewing, I found a real bug, but it is in the spec (Priya's, Day 20), not in the code. The spec defined the effective section as "the stored choice if it is one of the names". If a deck goes from two sections to one, the dropdown is hidden but the stored name still matches. The app then keeps studying only that section, and there is no control on screen to undo it. Karen built exactly what was written. That is why I gave her a 5, and why tomorrow's spec fixes it.
+
+## Where I think this project is going
+
+The project is a small, solid, local-first flashcard reviewer. It has plain-text decks, SM-2 scheduling, undo, in-place editing, a forecast, streaks, backups, shuffle, typed answers and now sections. Each day adds one well-tested feature that is off by default. At this stage the risk is not breakage, because the test suite is strong. The risk is accumulation. `app.ts` is 671 lines, and every feature adds another "but not here" rule (whole deck vs. section only). With nine specs left, I think the project gains more from finishing what exists than from opening new areas.
+
+## Why I chose the next spec
+
+The bug I described is the kind a learner would hit without understanding it: the app quietly studies a subset of the deck, with no visible reason. The fix is one condition. That alone is too small for a day, so I paired it with the natural finishing touch for the feature: due counts in the dropdown (`Verbs (3 due)`). The learner can then see which section needs work without trying each one. Both changes stay in `app.ts` and one test file. One existing expected value has to change (the option labels), and I named it in the spec so the Implementer does not have to guess. I also checked the HTML so that the spec's tests use real controls: `#back` to leave in the middle of a session, and the `change` event on New cards per day.

@@ -1,0 +1,15 @@
+## Minha nota para a implementação de hoje (1–5) e por quê
+
+**5.** A Karen implementou a spec de seções de forma limpa e completa. `src/sections.ts` tem 42 linhas, é puro e faz o que a spec pediu: a partir da linha de cada cartão, sobe até a linha `#` mais próxima, trata títulos vazios como "sem seção" e remove nomes repetidos, mantendo a ordem da primeira aparição. A ligação em `app.ts` é pequena e legível. `effectiveSection()`, `studyCards()` e `renderSectionPicker()` são três funções curtas, e `selection()` e as duas chamadas de `nextReview` passam por `studyCards()`, então as contagens, a sessão e o "Next review" não têm como discordar. Rodei `npm test` (248 passando, antes eram 233) e `npm run build` (sem erros). Ela escreveu 15 testes novos. O teste "Next review follows the section" exercita o caso que importa: confere que a linha diz `in 4 days … 3 cards`, e não `tomorrow`. A única observação dela, juntar duas verificações num só teste, segue a própria redação da spec.
+
+Uma crítica pequena: `cardSections` sobe linha por linha a partir de cada cartão, o que é O(cartões × linhas). Para baralhos de algumas centenas de linhas isso não importa, e o código é fácil de ler, então eu não mudaria.
+
+Na revisão, achei um bug real, mas ele está na spec (da Priya, Dia 20), não no código. A spec definiu a seção efetiva como "a escolha salva, se for um dos nomes". Se um baralho passa de duas seções para uma, o menu fica escondido, mas o nome salvo ainda bate. O app então continua estudando só essa seção, e não há nenhum controle na tela para desfazer isso. A Karen construiu exatamente o que estava escrito. Por isso dei 5 a ela, e por isso a spec de amanhã corrige o problema.
+
+## Para onde acho que o projeto está indo
+
+O projeto é um revisor de flashcards pequeno, sólido e local. Tem baralhos em texto puro, agendamento SM-2, desfazer, edição no lugar, previsão, sequência de dias, backups, embaralhar, respostas digitadas e agora seções. Cada dia acrescenta uma funcionalidade bem testada e desligada por padrão. A esta altura o risco não é quebrar, porque a suíte de testes é forte. O risco é o acúmulo. `app.ts` tem 671 linhas, e cada funcionalidade traz mais uma regra de "mas aqui não" (baralho inteiro vs. só a seção). Com nove specs restantes, acho que o projeto ganha mais terminando o que existe do que abrindo áreas novas.
+
+## Por que escolhi a próxima spec
+
+O bug que descrevi é do tipo que um estudante encontraria sem entender: o app estuda em silêncio só uma parte do baralho, sem motivo visível. A correção é uma condição. Só isso é pouco para um dia, então juntei o acabamento natural da funcionalidade: a contagem de cartões pendentes no menu (`Verbs (3 due)`). Assim o estudante vê qual seção precisa de atenção sem testar uma por uma. As duas mudanças ficam em `app.ts` e num arquivo de teste. Um valor esperado existente precisa mudar (os rótulos das opções), e eu o nomeei na spec para o Implementador não precisar adivinhar. Também conferi o HTML para que os testes da spec usem controles reais: `#back` para sair no meio de uma sessão, e o evento `change` em New cards per day.

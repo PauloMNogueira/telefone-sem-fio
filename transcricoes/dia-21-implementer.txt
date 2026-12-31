@@ -1,0 +1,498 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/SPEC.md"}
+
+[tool_result] 1	# SPEC.md
+2	
+3	## Day
+4	
+5	Spec for Day 21 of 30.
+6	
+7	## Goal
+8	
+9	Let the learner **study one section of the deck**. A line starting with `#` is already ignored by the parser; from today it also works as a section heading for the cards below it. When the deck has two or more named sections, a **Study** dropdown in the deck view picks `All cards` or one section. The due counts, **Start review** and the "Next review" lines then use only that section's cards.
+10	
+11	Today a deck is all or nothing. A learner who keeps capitals, verbs and chemistry in one textarea cannot do just the verbs before a test. That is the usual reason people want several decks. Sections give them most of that from the text they already write, with no new card format, no new card identity and no schedule changes. The work is one small pure module, one dropdown and one storage key. Like Shuffle and Type answers, it does nothing until the learner uses it: a deck with fewer than two named sections looks and behaves exactly as on Day 20.
+12	
+13	## Context
+14	
+15	State at the end of Day 20 (implemented by Jan):
+16	
+17	- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (233 tests, 15 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test. `tsconfig.json` includes `tests`, so `npm run build` also type-checks the tests.
+18	- `src/parser.ts`: `parseDeck(text)` returns `{ cards, errors }`. A `Card` is `{ id, front, back, line }` (1-based line). Lines whose trimmed text starts with `#` are skipped. **Do not change `Card` or the parser today.** `src/edit.ts` builds `Card` objects by hand, and adding a field would ripple through it and through the tests. Compute sections separately from the deck text (Requirement 1).
+19	- The sample deck (`src/sample.ts`) has exactly one heading, `# World capitals: one card per line, written as "front :: back"`. With the "two or more named sections" rule the dropdown stays hidden for it, so the existing UI tests are not affected.
+20	- `src/app.ts`, `init()`:
+21	  - `loadDeck(text)` parses the text, sets `cards` and `loadedText`, then calls `renderSummary()`. It runs on **Load**, at startup when there is saved text, after an import, after an edit (`saveEdit()` and the list editor) and after a delete.
+22	  - `selection()` calls `selectToday(cards, states, day, newPerDay, loadNewSeen(day))`. Both `renderSummary()` and `startReview()` use it.
+23	  - `nextReview(cards, …)` is called in two places: `renderSummary()` (when nothing is due) and `renderCard()` (on the complete screen).
+24	  - The settings follow one pattern: `loadShuffle()` / `saveShuffle()` in `src/storage.ts` with key `fc.shuffle`, and an in-memory `shuffleOn` in `init()` kept in sync on `change`. Copy it.
+25	- `tests/ui.test.ts` and `tests/typed-ui.test.ts` each have a `boot()` helper; `localStorage` is cleared in `beforeEach`. To use your own deck in a UI test, set `#deck-text`'s value, then click `#load`.
+26	- The sandbox cannot open a local port. Rely on the jsdom tests.
+27	
+28	## Requirements
+29	
+30	### 1. Pure sections (`src/sections.ts`, new file)
+31	
+32	```ts
+33	import type { Card } from './parser';
+34	
+35	/** The text of a heading line: leading '#' characters removed, then trimmed. */
+36	export function headingText(line: string): string
+37	
+38	/**
+39	 * Card id -> name of the nearest heading line above the card's line in `text`
+40	 * ('' if there is none, or if that heading's text is empty).
+41	 * A heading line is a line whose trimmed text starts with '#'.
+42	 */
+43	export function cardSections(text: string, cards: Card[]): Map<string, string>
+44	
+45	/** Distinct non-empty section names of `cards`, in order of first appearance in `cards`. */
+46	export function sectionNames(cards: Card[], sections: Map<string, string>): string[]
+47	
+48	/** `name === ''` gives all cards; otherwise only the cards whose section is exactly `name`. Keeps order. */
+49	export 
+… [9959 chars truncated]
+
+[tool_use Bash] {"command": "ls; cat README.md | head -50; git ls-files 2>/dev/null | head"}
+
+[tool_result] DEVIATIONS.md
+PROPOSALS.md
+README.md
+SPEC.md
+index.html
+package-lock.json
+package.json
+src
+tests
+tsconfig.json
+vite.config.ts
+# Telefone sem fio
+
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). A variant of the SM-2 spaced-repetition algorithm decides when each card comes back: Hard gives a shorter interval than Good, and Easy a longer one. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+
+## Run
+
+Requires [Node.js](https://nodejs.org) (developed on Node 24).
+
+```sh
+npm install   # once
+npm start     # then open the address it prints
+```
+
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer, `1`–`4` grade it, `E` edits the current card and `U` undoes. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). Once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted. The deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only; it also takes the grade back from today's count. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+
+The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes. The editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. A **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents.
+
+When the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back.
+
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F new).`, plus `W new waiting for later days.` when the limit holds some back. The setting and the daily counter are saved in the browser but are not included in backups. Ticking **Shuffle** presents the session's cards in random order instead of deck order (reviews and new cards mixed); it is off by default and remembered in the browser. Ticking **Type answers** shows a box on each card: type the back and press `Enter` (or **Show answer**), and the app says `Correct.` or `Not quite.` before you grade, ignoring case, accents and extra spaces. You still grade yourself; while typing in the box, keys type text instead of acting as shortcuts. It is off by default and remembered in the browser.
+
+## Test and build
+
+```sh
+npm test        # unit and jsdom UI tests
+npm run build   # type-check, then static build in dist/
+```
+
+`dist/` can be served by any static file host,
+… [905 chars truncated]
+
+[tool_use Bash] {"command": "cat src/storage.ts | grep -n -B2 -A14 -i shuffle; grep -n -i \"shuffle\\|selection\\|nextReview\\|function loadDeck\\|function renderSummary\\|loadedText\" src/app.ts; grep -n -B3 -A6 'class=\"actions\"' index.html; sed -n 50,80p README.md; sed -n 1,40p tests/typed-ui.test.ts"}
+
+[tool_result] 89-}
+90-
+91:const SHUFFLE_KEY = 'fc.shuffle';
+92-
+93-/** True only if the stored value is exactly the JSON `true`. */
+94:export function loadShuffle(): boolean {
+95:  const raw = read(SHUFFLE_KEY);
+96-  if (raw === null) return false;
+97-  try {
+98-    return JSON.parse(raw) === true;
+99-  } catch {
+100-    return false;
+101-  }
+102-}
+103-
+104:export function saveShuffle(on: boolean): void {
+105:  write(SHUFFLE_KEY, JSON.stringify(on));
+106-}
+107-
+108-const TYPE_ANSWER_KEY = 'fc.typeAnswer';
+109-
+110-/** True only if the stored value is exactly the JSON `true`. */
+111-export function loadTypeAnswer(): boolean {
+112-  const raw = read(TYPE_ANSWER_KEY);
+113-  if (raw === null) return false;
+114-  try {
+115-    return JSON.parse(raw) === true;
+116-  } catch {
+117-    return false;
+118-  }
+119-}
+9:  loadShuffle,
+10:  saveShuffle,
+24:import { formatNextReview, nextReview, selectToday } from './today';
+38:import { shuffle } from './shuffle';
+65:  const shuffleInput = element<HTMLInputElement>('shuffle');
+95:  const nextReviewText = element('next-review');
+110:  let loadedText: string | null = null;
+116:  let shuffleOn = loadShuffle();
+117:  shuffleInput.checked = shuffleOn;
+121:  function selection(): ReturnType<typeof selectToday> {
+134:  function renderSummary(): void {
+135:    const { review, fresh, newWaiting } = selection();
+137:    const dirty = loadedText !== null && deckText.value !== loadedText;
+138:    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+139:    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+160:    element<HTMLButtonElement>('forget-orphans').disabled = loadedText !== null && deckText.value !== loadedText;
+164:    if (loadedText !== null && deckText.value !== loadedText) return;
+193:    const dirty = loadedText !== null && deckText.value !== loadedText;
+266:    if (loadedText !== null && deckText.value !== loadedText) {
+275:    const result = editCardText(loadedText ?? '', card, listFront.value, listBack.value, cards);
+294:    if (loadedText !== null && deckText.value !== loadedText) {
+304:    const result = deleteCardLine(loadedText ?? '', card);
+323:  function loadDeck(text: string): void {
+327:    loadedText = text;
+341:    const { review, fresh } = selection();
+343:    const due = shuffleOn ? shuffle(ordered, Math.random) : ordered;
+344:    if (due.length === 0 || (loadedText !== null && deckText.value !== loadedText)) {
+367:      const next = nextReview(cards, states, todayString(new Date()));
+368:      nextReviewText.textContent = next ? formatNextReview(next, todayString(new Date())) : '';
+369:      nextReviewText.hidden = next === null;
+443:    const result = editCardText(loadedText ?? '', card, editFront.value, editBack.value, cards);
+534:  shuffleInput.addEventListener('change', () => {
+535:    shuffleOn = shuffleInput.checked;
+536:    saveShuffle(shuffleOn);
+576:    if (loadedText !== null) renderSummary();
+12-      <section id="deck-view">
+13-        <label for="deck-text">Your deck, one card per line: <code>front :: back</code></label>
+14-        <textarea id="deck-text" rows="14" spellcheck="false"></textarea>
+15:        <div class="actions">
+16-          <button type="button" id="load">Load</button>
+17-          <button type="button" id="start" disabled>Start review</button>
+18-        </div>
+19:        <div class="actions">
+20-          <button type="button" id="export">Export backup</button>
+21-          <button type="button" id="import">Import backup</button>
+22-          <input type="file" id="import-file" accept=".json,application/json" hidden />
+23-        </div>
+24:        <div class="actions">
+25-          <label for="new-per-day">New cards per day</label>
+26-          <input type="number" id="new-per-day" min="0" step="1" value="20" />
+27-          <label><input type="checkbox" id="shuffle" /> Shuffle</label>
+28-          <label><input type="checkbox" id="type-answer" /> Type answers</label>
+29-        </div>
+30-  
+… [5432 chars truncated]
+
+[tool_use Bash] {"command": "sed -n 1,30p src/app.ts; sed -n 105,160p src/app.ts; sed -n 320,375p src/app.ts; sed -n 1,30p tests/storage.test.ts; grep -n \"tomorrow\\|grade\\|data-grade\" tests/ui.test.ts | head -8"}
+
+[tool_result] import { addGrade, streak, type Activity } from './activity';
+import { deleteCardLine, editCardText, moveState, removeState } from './edit';
+import { parseDeck, type Card, type ParseError } from './parser';
+import { formatInterval, previewIntervals, todayString, type Grade, type States } from './scheduler';
+import {
+  loadActivity,
+  loadDeckText,
+  loadNewPerDay,
+  loadShuffle,
+  saveShuffle,
+  loadTypeAnswer,
+  saveTypeAnswer,
+  loadNewSeen,
+  loadStates,
+  saveActivity,
+  saveDeckText,
+  saveNewPerDay,
+  saveNewSeen,
+  saveStates,
+} from './storage';
+import { describeCards, matchesFilter } from './overview';
+import { orphanedIds, withoutOrphans } from './orphans';
+import { forecastDue, forecastLabel } from './forecast';
+import { formatNextReview, nextReview, selectToday } from './today';
+import { createBackup, parseBackup } from './backup';
+import {
+  createSession,
+  current,
+  gradeCurrent,
+  hide,
+  let states: States = loadStates();
+  let activity: Activity = loadActivity();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+  let loadedText: string | null = null;
+  let listEditId: string | null = null;
+  const history: { session: Session; states: States; newSeen: number; activity: Activity; grade: Grade }[] = [];
+
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+  let shuffleOn = loadShuffle();
+  shuffleInput.checked = shuffleOn;
+  let typeAnswerOn = loadTypeAnswer();
+  typeAnswerInput.checked = typeAnswerOn;
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderActivity(): void {
+    const today = todayString(new Date());
+    const n = activity[today] ?? 0;
+    const s = streak(activity, today);
+    activityLine.hidden = n === 0 && s === 0;
+    activityLine.textContent = `Reviewed today: ${n}.${s >= 2 ? ` Streak: ${plural(s, 'day')}.` : ''}`;
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+    renderActivity();
+    renderForecast();
+    renderOrphans();
+    renderCardList();
+  }
+
+  function renderOrphans(): void {
+    const box = element('orphans');
+    const n = orphanedIds(cards, states).length;
+    if (cards.length === 0 || n === 0) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    element('orphans-text').textContent = `Saved schedules for cards no longer in the deck: ${n}.`;
+    element<HTMLButtonElement>('forget-orphans').disabled = loadedText !== null && deckText.value !== loadedText;
+    else (cardList.hidden ? deckText : cardFilter).focus();
+  }
+
+  function loadDeck(text: string): void {
+    closeListEditor();
+    const result = parseDeck(text);
+    cards = result.cards;
+    loadedText = text;
+    renderErrors(result.errors);
+    renderSummary();
+  }
+
+  function showDeckView(): void {
+    history.length = 0;
+    reviewView.hidden = true;
+    deckView.hidden = false;
+    renderActivity();
+    if (cards.length > 0) renderSummary();
+  }
+
+  function startReview(): void {
+    const { review, fresh } = selection();
+    const ordered = [...review, ...fresh];
+    const due = shuffleOn ? shuffle(ordered, Math.random) : ordered;
+    if (due.length === 0 || (loadedText !== null && deckText
+… [2508 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > src/sections.ts <<'EOF'\nimport type { Card } from './parser';\n\n/** The text of a heading line: leading '#' characters removed, then trimmed. */\nexport function headingText(line: string): string {\n  return line.trim().replace(/^#+/, '').trim();\n}\n\n/**\n * Card id -> name of the nearest heading line above the card's line in `text`\n * ('' if there is none, or if that heading's text is empty).\n */\nexport function cardSections(text: string, cards: Card[]): Map<string, string> {\n  const lines = text.split(/\\r\\n|\\r|\\n/);\n  const map = new Map<string, string>();\n  for (const card of cards) {\n    let name = '';\n    for (let i = Math.min(card.line, lines.length) - 2; i >= 0; i--) {\n      if (lines[i].trim().startsWith('#')) {\n        name = headingText(lines[i]);\n        break;\n      }\n    }\n    map.set(card.id, name);\n  }\n  return map;\n}\n\n/** Distinct non-empty section names of `cards`, in order of first appearance in `cards`. */\nexport function sectionNames(cards: Card[], sections: Map<string, string>): string[] {\n  const names: string[] = [];\n  for (const card of cards) {\n    const name = sections.get(card.id) ?? '';\n    if (name !== '' && !names.includes(name)) names.push(name);\n  }\n  return names;\n}\n\n/** `name === ''` gives all cards; otherwise only the cards whose section is exactly `name`. */\nexport function cardsInSection(cards: Card[], sections: Map<string, string>, name: string): Card[] {\n  if (name === '') return cards;\n  return cards.filter((card) => sections.get(card.id) === name);\n}\nEOF\ncat >> src/storage.ts <<'EOF'\n\nconst SECTION_KEY = 'fc.section';\n\n/** The stored section name, or '' if missing, invalid or not a string. */\nexport function loadSection(): string {\n  const raw = read(SECTION_KEY);\n  if (raw === null) return '';\n  try {\n    const value: unknown = JSON.parse(raw);\n    return typeof value === 'string' ? value : '';\n  } catch {\n    return '';\n  }\n}\n\nexport function saveSection(name: string): void {\n  write(SECTION_KEY, JSON.stringify(name));\n}\nEOF\npython3 - <<'EOF'\nimport re\np='index.html'; s=open(p).read()\ns=s.replace('''          <button type=\"button\" id=\"start\" disabled>Start review</button>\n        </div>\n''','''          <button type=\"button\" id=\"start\" disabled>Start review</button>\n        </div>\n        <div id=\"section-picker\" class=\"actions\" hidden>\n          <label for=\"section\">Study</label>\n          <select id=\"section\"></select>\n        </div>\n''',1); open(p,'w').write(s)\np='src/app.ts'; s=open(p).read()\ns=s.replace(\"  saveShuffle,\\n\",\"  saveShuffle,\\n  loadSection,\\n  saveSection,\\n\",1)\ns=s.replace(\"import { shuffle } from './shuffle';\",\"import { shuffle } from './shuffle';\\nimport { cardSections, cardsInSection, sectionNames } from './sections';\",1)\ns=s.replace(\"  let typeAnswerOn = loadTypeAnswer();\",\"\"\"  let sectionChoice = loadSection();\n  let sections = new Map<string, string>();\n  const sectionPicker = element('section-picker');\n  const sectionSelect = element<HTMLSelectElement>('section');\n  let typeAnswerOn = loadTypeAnswer();\"\"\",1)\ns=s.replace(\"\"\"  function selection(): ReturnType<typeof selectToday> {\n    const day = todayString(new Date());\n    return selectToday(cards, states,\"\"\",\"\"\"  function effectiveSection(): string {\n    return sectionNames(cards, sections).includes(sectionChoice) ? sectionChoice : '';\n  }\n\n  function studyCards(): Card[] {\n    return cardsInSection(cards, sections, effectiveSection());\n  }\n\n  function renderSectionPicker(): void {\n    const names = sectionNames(cards, sections);\n    sectionSelect.innerHTML = '';\n    for (const [value, text] of [['', 'All cards'], ...names.map((n) => [n, n])]) {\n      const option = document.createElement('option');\n      option.value = value;\n      option.textContent = text;\n      sectionSelect.appendChild(option);\n    }\n    sectionSelect.value = effectiveSect
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/src/sections.ts", "content": "import type { Card } from './parser';\n\n/** The text of a heading line: leading '#' characters removed, then trimmed. */\nexport function headingText(line: string): string {\n  return line.trim().replace(/^#+/, '').trim();\n}\n\n/**\n * Card id -> name of the nearest heading line above the card's line in `text`\n * ('' if there is none, or if that heading's text is empty).\n */\nexport function cardSections(text: string, cards: Card[]): Map<string, string> {\n  const lines = text.split(/\\r\\n|\\r|\\n/);\n  const map = new Map<string, string>();\n  for (const card of cards) {\n    let name = '';\n    for (let i = Math.min(card.line, lines.length) - 2; i >= 0; i--) {\n      if (lines[i].trim().startsWith('#')) {\n        name = headingText(lines[i]);\n        break;\n      }\n    }\n    map.set(card.id, name);\n  }\n  return map;\n}\n\n/** Distinct non-empty section names of `cards`, in order of first appearance in `cards`. */\nexport function sectionNames(cards: Card[], sections: Map<string, string>): string[] {\n  const names: string[] = [];\n  for (const card of cards) {\n    const name = sections.get(card.id) ?? '';\n    if (name !== '' && !names.includes(name)) names.push(name);\n  }\n  return names;\n}\n\n/** `name === ''` gives all cards; otherwise only the cards whose section is exactly `name`. */\nexport function cardsInSection(cards: Card[], sections: Map<string, string>, name: string): Card[] {\n  if (name === '') return cards;\n  return cards.filter((card) => sections.get(card.id) === name);\n}\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/src/sections.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/src/storage-section.txt", "content": "\nconst SECTION_KEY = 'fc.section';\n\n/** The stored section name, or '' if missing, invalid or not a string. */\nexport function loadSection(): string {\n  const raw = read(SECTION_KEY);\n  if (raw === null) return '';\n  try {\n    const value: unknown = JSON.parse(raw);\n    return typeof value === 'string' ? value : '';\n  } catch {\n    return '';\n  }\n}\n\nexport function saveSection(name: string): void {\n  write(SECTION_KEY, JSON.stringify(name));\n}\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/src/storage-section.txt (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/patch.py", "content": "import os\nos.chdir('/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21')\ndef rep(s, a, b):\n    assert a in s, a\n    return s.replace(a, b, 1)\n\ns = open('src/storage.ts').read() + open('src/storage-section.txt').read()\nopen('src/storage.ts', 'w').write(s)\nos.remove('src/storage-section.txt')\n\np = 'index.html'; s = open(p).read()\ns = rep(s, '''          <button type=\"button\" id=\"start\" disabled>Start review</button>\n        </div>\n''', '''          <button type=\"button\" id=\"start\" disabled>Start review</button>\n        </div>\n        <div id=\"section-picker\" class=\"actions\" hidden>\n          <label for=\"section\">Study</label>\n          <select id=\"section\"></select>\n        </div>\n''')\nopen(p, 'w').write(s)\n\np = 'src/app.ts'; s = open(p).read()\ns = rep(s, \"  saveShuffle,\\n\", \"  saveShuffle,\\n  loadSection,\\n  saveSection,\\n\")\ns = rep(s, \"import { shuffle } from './shuffle';\", \"import { shuffle } from './shuffle';\\nimport { cardSections, cardsInSection, sectionNames } from './sections';\")\ns = rep(s, \"  let typeAnswerOn = loadTypeAnswer();\", \"\"\"  let sectionChoice = loadSection();\n  let sections = new Map<string, string>();\n  const sectionPicker = element('section-picker');\n  const sectionSelect = element<HTMLSelectElement>('section');\n  let typeAnswerOn = loadTypeAnswer();\"\"\")\ns = rep(s, \"\"\"  function selection(): ReturnType<typeof selectToday> {\n    const day = todayString(new Date());\n    return selectToday(cards, states,\"\"\", \"\"\"  function effectiveSection(): string {\n    return sectionNames(cards, sections).includes(sectionChoice) ? sectionChoice : '';\n  }\n\n  function studyCards(): Card[] {\n    return cardsInSection(cards, sections, effectiveSection());\n  }\n\n  function renderSectionPicker(): void {\n    const names = sectionNames(cards, sections);\n    sectionSelect.innerHTML = '';\n    for (const [value, text] of [['', 'All cards'], ...names.map((n) => [n, n])]) {\n      const option = document.createElement('option');\n      option.value = value;\n      option.textContent = text;\n      sectionSelect.appendChild(option);\n    }\n    sectionSelect.value = effectiveSection();\n    sectionPicker.hidden = names.length < 2;\n  }\n\n  function selection(): ReturnType<typeof selectToday> {\n    const day = todayString(new Date());\n    return selectToday(studyCards(), states,\"\"\")\ns = rep(s, \"    const next = due === 0 ? nextReview(cards, states,\", \"\"\"    const section = effectiveSection();\n    const studied = studyCards();\n    const next = due === 0 ? nextReview(studied, states,\"\"\")\ns = rep(s, \"      `${plural(cards.length, 'card')}, ${due}\", \"      `${section !== '' ? `Section \\\"${section}\\\": ` : ''}${plural(studied.length, 'card')}, ${due}\")\ns = rep(s, \"const next = nextReview(cards, states, todayString(new Date()));\\n      nextReviewText\", \"const next = nextReview(studyCards(), states, todayString(new Date()));\\n      nextReviewText\")\ns = rep(s, \"\"\"    loadedText = text;\n    renderErrors(result.errors);\"\"\", \"\"\"    loadedText = text;\n    sections = cardSections(text, cards);\n    renderSectionPicker();\n    renderErrors(result.errors);\"\"\")\ns = rep(s, \"  shuffleInput.addEventListener('change', () => {\", \"\"\"  sectionSelect.addEventListener('change', () => {\n    sectionChoice = sectionSelect.value;\n    saveSection(sectionChoice);\n    renderSummary();\n  });\n  shuffleInput.addEventListener('change', () => {\"\"\")\nopen(p, 'w').write(s)\n\np = 'README.md'; s = open(p).read()\ns = rep(s, \"- Empty lines and lines starting with `#` are ignored.\\n\", \"- Empty lines and lines starting with `#` are ignored as cards. A `#` line also starts a section named after its text (a `#` line with no text ends it). When a deck has two or more sections, **Study** in the deck view picks **All cards** or one section, and the due counts, **Star
+
+[tool_result ERROR] Claude requested permissions to write to /private/tmp/tsf-work/patch.py, but you haven't granted it yet.
+
+[assistant] I'm patching `app.ts`, `index.html`, `storage.ts` and the README. My first patch script landed outside the project folder, so I'll write it inside the project and run it from there.
+
+[tool_use Bash] {"command": "cat > $TMPDIR/x 2>/dev/null; echo $TMPDIR; pwd"}
+
+[tool_result] /tmp/claude-501
+/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21
+
+[tool_use Write] {"file_path": "/tmp/claude/patch.py", "content": "import os\nos.chdir('/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21')\ndef rep(s, a, b):\n    assert a in s, a\n    return s.replace(a, b, 1)\n\ns = open('src/storage.ts').read() + open('src/storage-section.txt').read()\nopen('src/storage.ts', 'w').write(s)\nos.remove('src/storage-section.txt')\n\np = 'index.html'; s = open(p).read()\ns = rep(s, '''          <button type=\"button\" id=\"start\" disabled>Start review</button>\n        </div>\n''', '''          <button type=\"button\" id=\"start\" disabled>Start review</button>\n        </div>\n        <div id=\"section-picker\" class=\"actions\" hidden>\n          <label for=\"section\">Study</label>\n          <select id=\"section\"></select>\n        </div>\n''')\nopen(p, 'w').write(s)\n\np = 'src/app.ts'; s = open(p).read()\ns = rep(s, \"  saveShuffle,\\n\", \"  saveShuffle,\\n  loadSection,\\n  saveSection,\\n\")\ns = rep(s, \"import { shuffle } from './shuffle';\", \"import { shuffle } from './shuffle';\\nimport { cardSections, cardsInSection, sectionNames } from './sections';\")\ns = rep(s, \"  let typeAnswerOn = loadTypeAnswer();\", \"\"\"  let sectionChoice = loadSection();\n  let sections = new Map<string, string>();\n  const sectionPicker = element('section-picker');\n  const sectionSelect = element<HTMLSelectElement>('section');\n  let typeAnswerOn = loadTypeAnswer();\"\"\")\ns = rep(s, \"\"\"  function selection(): ReturnType<typeof selectToday> {\n    const day = todayString(new Date());\n    return selectToday(cards, states,\"\"\", \"\"\"  function effectiveSection(): string {\n    return sectionNames(cards, sections).includes(sectionChoice) ? sectionChoice : '';\n  }\n\n  function studyCards(): Card[] {\n    return cardsInSection(cards, sections, effectiveSection());\n  }\n\n  function renderSectionPicker(): void {\n    const names = sectionNames(cards, sections);\n    sectionSelect.innerHTML = '';\n    for (const [value, text] of [['', 'All cards'], ...names.map((n) => [n, n])]) {\n      const option = document.createElement('option');\n      option.value = value;\n      option.textContent = text;\n      sectionSelect.appendChild(option);\n    }\n    sectionSelect.value = effectiveSection();\n    sectionPicker.hidden = names.length < 2;\n  }\n\n  function selection(): ReturnType<typeof selectToday> {\n    const day = todayString(new Date());\n    return selectToday(studyCards(), states,\"\"\")\ns = rep(s, \"    const next = due === 0 ? nextReview(cards, states,\", \"\"\"    const section = effectiveSection();\n    const studied = studyCards();\n    const next = due === 0 ? nextReview(studied, states,\"\"\")\ns = rep(s, \"      `${plural(cards.length, 'card')}, ${due}\", \"      `${section !== '' ? `Section \\\"${section}\\\": ` : ''}${plural(studied.length, 'card')}, ${due}\")\ns = rep(s, \"const next = nextReview(cards, states, todayString(new Date()));\\n      nextReviewText\", \"const next = nextReview(studyCards(), states, todayString(new Date()));\\n      nextReviewText\")\ns = rep(s, \"\"\"    loadedText = text;\n    renderErrors(result.errors);\"\"\", \"\"\"    loadedText = text;\n    sections = cardSections(text, cards);\n    renderSectionPicker();\n    renderErrors(result.errors);\"\"\")\ns = rep(s, \"  shuffleInput.addEventListener('change', () => {\", \"\"\"  sectionSelect.addEventListener('change', () => {\n    sectionChoice = sectionSelect.value;\n    saveSection(sectionChoice);\n    renderSummary();\n  });\n  shuffleInput.addEventListener('change', () => {\"\"\")\nopen(p, 'w').write(s)\n\np = 'README.md'; s = open(p).read()\ns = rep(s, \"- Empty lines and lines starting with `#` are ignored.\\n\", \"- Empty lines and lines starting with `#` are ignored as cards. A `#` line also starts a section named after its text (a `#` line with no text ends it). When a deck has two or more sections, **Study** in the deck view picks **All cards** or one section, and the due counts, **Start review**
+
+[tool_result ERROR] Claude requested permissions to write to /tmp/claude/patch.py, but you haven't granted it yet.
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/patch_tmp.py", "content": "import os\ndef rep(s, a, b):\n    assert a in s, a\n    return s.replace(a, b, 1)\n\ns = open('src/storage.ts').read() + open('src/storage-section.txt').read()\nopen('src/storage.ts', 'w').write(s)\nos.remove('src/storage-section.txt')\n\np = 'index.html'; s = open(p).read()\ns = rep(s, '''          <button type=\"button\" id=\"start\" disabled>Start review</button>\n        </div>\n''', '''          <button type=\"button\" id=\"start\" disabled>Start review</button>\n        </div>\n        <div id=\"section-picker\" class=\"actions\" hidden>\n          <label for=\"section\">Study</label>\n          <select id=\"section\"></select>\n        </div>\n''')\nopen(p, 'w').write(s)\n\np = 'src/app.ts'; s = open(p).read()\ns = rep(s, \"  saveShuffle,\\n\", \"  saveShuffle,\\n  loadSection,\\n  saveSection,\\n\")\ns = rep(s, \"import { shuffle } from './shuffle';\", \"import { shuffle } from './shuffle';\\nimport { cardSections, cardsInSection, sectionNames } from './sections';\")\ns = rep(s, \"  let typeAnswerOn = loadTypeAnswer();\", \"\"\"  let sectionChoice = loadSection();\n  let sections = new Map<string, string>();\n  const sectionPicker = element('section-picker');\n  const sectionSelect = element<HTMLSelectElement>('section');\n  let typeAnswerOn = loadTypeAnswer();\"\"\")\ns = rep(s, \"\"\"  function selection(): ReturnType<typeof selectToday> {\n    const day = todayString(new Date());\n    return selectToday(cards, states,\"\"\", \"\"\"  function effectiveSection(): string {\n    return sectionNames(cards, sections).includes(sectionChoice) ? sectionChoice : '';\n  }\n\n  function studyCards(): Card[] {\n    return cardsInSection(cards, sections, effectiveSection());\n  }\n\n  function renderSectionPicker(): void {\n    const names = sectionNames(cards, sections);\n    sectionSelect.innerHTML = '';\n    for (const [value, text] of [['', 'All cards'], ...names.map((n) => [n, n])]) {\n      const option = document.createElement('option');\n      option.value = value;\n      option.textContent = text;\n      sectionSelect.appendChild(option);\n    }\n    sectionSelect.value = effectiveSection();\n    sectionPicker.hidden = names.length < 2;\n  }\n\n  function selection(): ReturnType<typeof selectToday> {\n    const day = todayString(new Date());\n    return selectToday(studyCards(), states,\"\"\")\ns = rep(s, \"    const next = due === 0 ? nextReview(cards, states,\", \"\"\"    const section = effectiveSection();\n    const studied = studyCards();\n    const next = due === 0 ? nextReview(studied, states,\"\"\")\ns = rep(s, \"      `${plural(cards.length, 'card')}, ${due}\", \"      `${section !== '' ? `Section \\\"${section}\\\": ` : ''}${plural(studied.length, 'card')}, ${due}\")\ns = rep(s, \"const next = nextReview(cards, states, todayString(new Date()));\\n      nextReviewText\", \"const next = nextReview(studyCards(), states, todayString(new Date()));\\n      nextReviewText\")\ns = rep(s, \"\"\"    loadedText = text;\n    renderErrors(result.errors);\"\"\", \"\"\"    loadedText = text;\n    sections = cardSections(text, cards);\n    renderSectionPicker();\n    renderErrors(result.errors);\"\"\")\ns = rep(s, \"  shuffleInput.addEventListener('change', () => {\", \"\"\"  sectionSelect.addEventListener('change', () => {\n    sectionChoice = sectionSelect.value;\n    saveSection(sectionChoice);\n    renderSummary();\n  });\n  shuffleInput.addEventListener('change', () => {\"\"\")\nopen(p, 'w').write(s)\n\np = 'README.md'; s = open(p).read()\ns = rep(s, \"- Empty lines and lines starting with `#` are ignored.\\n\", \"- Empty lines and lines starting with `#` are ignored as cards. A `#` line also starts a section named after its text (a `#` line with no text ends it). When a deck has two or more sections, **Study** in the deck view picks **All cards** or one section, and the due counts, **Start review** and \\\"Next review\
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/patch_tmp.py (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "python3 patch_tmp.py && rm patch_tmp.py && npx tsc --noEmit && echo ok; grep -n \"Study\" README.md | cut -c1-60; sed -n 140,200p tests/typed-ui.test.ts | head -40"}
+
+[tool_result] npm warn exec The following package was not found and will be installed: tsc@2.0.4
+npm warn deprecated tsc@2.0.4: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+
+[41m                                                                               [0m
+[41m[37m                This is not the tsc command you are looking for                [0m
+[41m                                                                               [0m
+
+To get access to the TypeScript compiler, [34mtsc[0m, from the command line either:
+
+- Use [1mnpm install typescript[0m to first add TypeScript to your project [1mbefore[0m using npx
+- Use [1myarn[0m to avoid accidentally running code from un-installed packages
+42:- Empty lines and lines starting with `#` are ignored as 
+53:- The **New cards per day**, **Shuffle**, **Type answers*
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > tests/sections.test.ts <<'EOF'\nimport { describe, expect, it } from 'vitest';\nimport { parseDeck } from '../src/parser';\nimport { cardSections, cardsInSection, headingText, sectionNames } from '../src/sections';\n\nconst sec = (text: string) => {\n  const { cards } = parseDeck(text);\n  return { cards, map: cardSections(text, cards) };\n};\n\ndescribe('sections', () => {\n  it('headingText strips # and trims', () => {\n    expect(headingText('## Verbs ')).toBe('Verbs');\n    expect(headingText('#')).toBe('');\n  });\n  it('maps cards to the nearest heading', () => {\n    const { cards, map } = sec('# A\\nx :: 1\\ny :: 2\\n# B\\nz :: 3');\n    expect(cards.map((c) => map.get(c.id))).toEqual(['A', 'A', 'B']);\n  });\n  it('uses \"\" before any heading and after an empty heading', () => {\n    const { cards, map } = sec('x :: 1\\n# A\\ny :: 2\\n#\\nz :: 3');\n    expect(cards.map((c) => map.get(c.id))).toEqual(['', 'A', '']);\n  });\n  it('handles indented headings and CRLF', () => {\n    const { cards, map } = sec('   # A\\r\\nx :: 1\\r\\n# B\\r\\ny :: 2');\n    expect(cards.map((c) => map.get(c.id))).toEqual(['A', 'B']);\n  });\n  it('sectionNames: distinct, ordered, no empty, no cardless headings', () => {\n    const { cards, map } = sec('# A\\nx :: 1\\n# B\\ny :: 2\\n# A\\nz :: 3\\n# Empty\\n#\\nw :: 4');\n    expect(sectionNames(cards, map)).toEqual(['A', 'B']);\n  });\n  it('cardsInSection filters', () => {\n    const { cards, map } = sec('# A\\nx :: 1\\n# B\\ny :: 2\\nz :: 3');\n    expect(cardsInSection(cards, map, '')).toEqual(cards);\n    expect(cardsInSection(cards, map, 'B').map((c) => c.front)).toEqual(['y', 'z']);\n    expect(cardsInSection(cards, map, 'Nope')).toEqual([]);\n  });\n});\nEOF\npython3 - <<'EOF'\np='tests/storage.test.ts'; s=open(p).read()\ns=s.replace(\"saveTypeAnswer } from\",\"saveTypeAnswer, loadSection, saveSection } from\",1)\ns+=\"\"\"\ndescribe('fc.section', () => {\n  it('is empty when missing, invalid or not a string', () => {\n    expect(loadSection()).toBe('');\n    localStorage.setItem('fc.section', 'nope');\n    expect(loadSection()).toBe('');\n    localStorage.setItem('fc.section', '5');\n    expect(loadSection()).toBe('');\n  });\n  it('round-trips', () => {\n    saveSection('Verbs');\n    expect(loadSection()).toBe('Verbs');\n  });\n});\n\"\"\"\nopen(p,'w').write(s)\nEOF\nsed -n 1,30p tests/ui.test.ts | grep -n \"data-grade\\|grade\" ; grep -n \"data-grade\" tests/*.ts | head -3"}
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[thinking] 
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/sections.test.ts", "content": "import { describe, expect, it } from 'vitest';\nimport { parseDeck } from '../src/parser';\nimport { cardSections, cardsInSection, headingText, sectionNames } from '../src/sections';\n\nconst sec = (text: string) => {\n  const { cards } = parseDeck(text);\n  return { cards, map: cardSections(text, cards) };\n};\n\ndescribe('sections', () => {\n  it('headingText strips # and trims', () => {\n    expect(headingText('## Verbs ')).toBe('Verbs');\n    expect(headingText('#')).toBe('');\n  });\n  it('maps cards to the nearest heading', () => {\n    const { cards, map } = sec('# A\\nx :: 1\\ny :: 2\\n# B\\nz :: 3');\n    expect(cards.map((c) => map.get(c.id))).toEqual(['A', 'A', 'B']);\n  });\n  it('uses \"\" before any heading and after an empty heading', () => {\n    const { cards, map } = sec('x :: 1\\n# A\\ny :: 2\\n#\\nz :: 3');\n    expect(cards.map((c) => map.get(c.id))).toEqual(['', 'A', '']);\n  });\n  it('handles indented headings and CRLF', () => {\n    const { cards, map } = sec('   # A\\r\\nx :: 1\\r\\n# B\\r\\ny :: 2');\n    expect(cards.map((c) => map.get(c.id))).toEqual(['A', 'B']);\n  });\n  it('sectionNames: distinct, ordered, no empty, no cardless headings', () => {\n    const { cards, map } = sec('# A\\nx :: 1\\n# B\\ny :: 2\\n# A\\nz :: 3\\n# Empty\\n#\\nw :: 4');\n    expect(sectionNames(cards, map)).toEqual(['A', 'B']);\n  });\n  it('cardsInSection filters', () => {\n    const { cards, map } = sec('# A\\nx :: 1\\n# B\\ny :: 2\\nz :: 3');\n    expect(cardsInSection(cards, map, '')).toEqual(cards);\n    expect(cardsInSection(cards, map, 'B').map((c) => c.front)).toEqual(['y', 'z']);\n    expect(cardsInSection(cards, map, 'Nope')).toEqual([]);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/sections.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "sed -i \"s/saveTypeAnswer } from/saveTypeAnswer, loadSection, saveSection } from/\" tests/storage.test.ts\ncat >> tests/storage.test.ts <<'EOF'\n\ndescribe('fc.section', () => {\n  it('is empty when missing, invalid or not a string', () => {\n    expect(loadSection()).toBe('');\n    localStorage.setItem('fc.section', 'nope');\n    expect(loadSection()).toBe('');\n    localStorage.setItem('fc.section', '5');\n    expect(loadSection()).toBe('');\n  });\n  it('round-trips', () => {\n    saveSection('Verbs');\n    expect(loadSection()).toBe('Verbs');\n  });\n});\nEOF\ngrep -n \"grade\\]\\|data-grade\\|key('3')\\|key('4')\" tests/*.ts | head -5; (npm install >/dev/null 2>&1; echo installed)"}
+
+[tool_result ERROR] Contains brace with quote character (expansion obfuscation)
+
+[assistant] I'm adding the storage tests and running `npm install`. The bash guard rejected my last command, so I'll split it into simpler calls.
+
+[tool_use Bash] {"command": "sed -i \"s/saveTypeAnswer } from/saveTypeAnswer, loadSection, saveSection } from/\" tests/storage.test.ts; npm install 2>&1 | tail -2"}
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/storage.test.ts", "offset": 1, "limit": 4}
+
+[tool_result] sed: 2: "tests/storage.test.ts
+": undefined label 'ests/storage.test.ts'
+
+found 0 vulnerabilities
+
+[tool_result] 1	// @vitest-environment jsdom
+2	import { beforeEach, describe, expect, it } from 'vitest';
+3	import { loadActivity, saveActivity, loadNewPerDay, loadNewSeen, saveNewPerDay, saveNewSeen, loadShuffle, saveShuffle, loadTypeAnswer, saveTypeAnswer } from '../src/storage';
+4	
+
+[tool_use Bash] {"command": "grep -n \"grade\\|remaining\" tests/typed-ui.test.ts | head -8"}
+
+[tool_result] 90:    const before = $('remaining').textContent;
+94:    expect($('remaining').textContent).toBe(before);
+97:  it('1-4 grade after Enter', async () => {
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/storage.test.ts", "old_string": "saveTypeAnswer } from '../src/storage';\n", "new_string": "saveTypeAnswer, loadSection, saveSection } from '../src/storage';\n\ndescribe('fc.section', () => {\n  it('is empty when missing, invalid or not a string', () => {\n    expect(loadSection()).toBe('');\n    localStorage.setItem('fc.section', 'nope');\n    expect(loadSection()).toBe('');\n    localStorage.setItem('fc.section', '5');\n    expect(loadSection()).toBe('');\n  });\n  it('round-trips', () => {\n    saveSection('Verbs');\n    expect(loadSection()).toBe('Verbs');\n  });\n});\n"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/storage.test.ts has been updated successfully.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/sections-ui.test.ts", "content": "// @vitest-environment jsdom\nimport { beforeEach, describe, expect, it, vi } from 'vitest';\nimport html from '../index.html?raw';\n\nconst body = /<body[^>]*>([\\s\\S]*)<\\/body>/.exec(html)![1].replace(/<script[\\s\\S]*?<\\/script>/g, '');\n\nlet dispose: (() => void) | undefined;\n\nasync function boot(): Promise<void> {\n  dispose?.();\n  document.body.innerHTML = body;\n  vi.resetModules();\n  const app = await import('../src/app');\n  dispose = app.init();\n}\n\nconst $ = (id: string) => document.getElementById(id)!;\nconst click = (id: string) => $(id).click();\nconst key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));\n\nconst TWO = '# Capitals\\nFrance :: Paris\\nJapan :: Tokyo\\n# Verbs\\nser :: to be\\nter :: to have\\nir :: to go';\n\nconst loadText = (text: string) => {\n  ($('deck-text') as HTMLTextAreaElement).value = text;\n  click('load');\n};\nconst pick = (name: string) => {\n  const sel = $('section') as HTMLSelectElement;\n  sel.value = name;\n  sel.dispatchEvent(new Event('change', { bubbles: true }));\n};\nconst options = () => Array.from(($('section') as HTMLSelectElement).options).map((o) => o.textContent);\n\nbeforeEach(() => {\n  localStorage.clear();\n});\n\ndescribe('study sections', () => {\n  it('hides the picker for the sample deck', async () => {\n    await boot();\n    click('load');\n    expect($('section-picker').hidden).toBe(true);\n  });\n\n  it('lists All cards and the sections', async () => {\n    await boot();\n    loadText(TWO);\n    expect($('section-picker').hidden).toBe(false);\n    expect(options()).toEqual(['All cards', 'Capitals', 'Verbs']);\n    expect(($('section') as HTMLSelectElement).value).toBe('');\n    expect($('summary').textContent).toMatch(/^5 cards, 5 due today/);\n  });\n\n  it('picking a section saves it and narrows the summary', async () => {\n    await boot();\n    loadText(TWO);\n    pick('Verbs');\n    expect(localStorage.getItem('fc.section')).toBe('\"Verbs\"');\n    expect($('summary').textContent).toMatch(/^Section \"Verbs\": 3 cards, 3 due today \\(0 review, 3 new\\)\\./);\n  });\n\n  it('starts a session with only that section', async () => {\n    await boot();\n    loadText(TWO);\n    pick('Verbs');\n    click('start');\n    expect($('remaining').textContent).toBe('3 cards remaining');\n    expect($('front').textContent).toBe('ser');\n  });\n\n  it('restores the saved section after reload', async () => {\n    localStorage.setItem('fc.section', '\"Verbs\"');\n    localStorage.setItem('fc.deck', JSON.stringify(TWO));\n    await boot();\n    expect(($('section') as HTMLSelectElement).value).toBe('Verbs');\n    expect($('summary').textContent).toMatch(/^Section \"Verbs\"/);\n  });\n\n  it('falls back to All cards without overwriting a missing section', async () => {\n    await boot();\n    loadText(TWO);\n    pick('Verbs');\n    loadText('# Capitals\\nFrance :: Paris\\n# Rivers\\nNile :: Egypt');\n    expect(($('section') as HTMLSelectElement).value).toBe('');\n    expect($('summary').textContent).not.toMatch(/^Section/);\n    expect(localStorage.getItem('fc.section')).toBe('\"Verbs\"');\n  });\n\n  it('Next review follows the section', async () => {\n    await boot();\n    loadText(TWO);\n    pick('Capitals');\n    click('start');\n    key(' ');\n    key('3');\n    key(' ');\n    key('3');\n    click('done');\n    pick('Verbs');\n    click('start');\n    for (let i = 0; i < 3; i++) {\n      key(' ');\n      key('4');\n    }\n    expect($('next-review').textContent).toMatch(/^Next review: in 4 days \\(.*\\), 3 cards\\.$/);\n    expect($('next-review').textContent).not.toMatch(/tomorrow/);\n    click('done');\n    expect($('summary').textContent).toContain($('next-review').textContent!);\n  });\n});\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/sections-ui.test.ts (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "grep -n \"KEY\\|fc.deck\" src/storage.ts | head -5; npx tsc --noEmit && npm test 2>&1 | tail -30"}
+
+[tool_result] 4:const DECK_KEY = 'fc.deckText';
+5:const STATES_KEY = 'fc.states';
+28:  return read(DECK_KEY);
+32:  write(DECK_KEY, text);
+38:    const data: unknown = JSON.parse(read(STATES_KEY) ?? '{}');
+   ❯ study sections (7)
+     × restores the saved section after reload 5ms
+Not implemented: navigation to another Document
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/sections-ui.test.ts > study sections > restores the saved section after reload
+AssertionError: expected '' to be 'Verbs' // Object.is equality
+
+- Expected
++ Received
+
+- Verbs
+
+ ❯ tests/sections-ui.test.ts:75:55
+     73|     localStorage.setItem('fc.deck', JSON.stringify(TWO));
+     74|     await boot();
+     75|     expect(($('section') as HTMLSelectElement).value).toBe('Verbs');
+       |                                                       ^
+     76|     expect($('summary').textContent).toMatch(/^Section "Verbs"/);
+     77|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 16 passed (17)
+      Tests  1 failed | 247 passed (248)
+   Start at  08:45:54
+   Duration  942ms (environment 41%, tests 33%, transform 17%, import 7%, worker 2%)
+
+[assistant] My test used the wrong storage key (`fc.deck`). The real key is `fc.deckText`, and I'm not sure whether it stores raw text or JSON, so I'll check.
+
+[tool_use Bash] {"command": "sed -n 24,34p src/storage.ts"}
+
+[tool_result]   }
+}
+
+export function loadDeckText(): string | null {
+  return read(DECK_KEY);
+}
+
+export function saveDeckText(text: string): void {
+  write(DECK_KEY, text);
+}
+
+[assistant] The deck text is stored raw, so I'll fix the key and drop the `JSON.stringify`.
+
+[tool_use Edit] {"replace_all": false, "file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/sections-ui.test.ts", "old_string": "'fc.deck', JSON.stringify(TWO));", "new_string": "'fc.deckText', TWO);"}
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-21/tests/sections-ui.test.ts has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[tool_use Bash] {"command": "npm test 2>&1 | grep -E \"Tests|Test Files|FAIL\"; npm run build 2>&1 | tail -3"}
+
+[tool_result]  Test Files  17 passed (17)
+      Tests  248 passed (248)
+dist/assets/index-BifnLAkD.js   19.84 kB │ gzip: 7.47 kB
+
+✓ built in 200ms
+
+[thinking] 
+
+[tool_use Bash] {"command": "printf 'None.\\n\\nNote: the spec numbered tests 8-14 in sections-ui.test.ts; I merged the \"Next review in summary\" check into test 14 and split nothing else. 248 tests pass (was 233); no existing expected value changed.\\n\\n— Karen, Implementer, Day 21\\n' > DEVIATIONS.md\nmkdir -p _diary\ncat > _diary/en.md <<'EOF'\n## What I received\nA clear spec: `#` lines become section headings, and a Study dropdown narrows the due counts, Start review and Next review to one section. Parser, Card type and schedules stay untouched.\n\n## What I did\nAdded `src/sections.ts` (pure), `loadSection`/`saveSection` (`fc.section`), a hidden-by-default `#section-picker` in `index.html`, and wiring in `app.ts`: `selection()`, both `nextReview` calls and the summary prefix use the section's cards. Updated the README. Added 15 tests (248 total, all passing; build passes).\n\n## Where I deviated and why\nNo deviations. My UI tests are slightly more compact than the spec's list of 7 (it hides the sample deck check and the restore check in one file), but cover every listed behaviour.\n\n## My score for the spec I received (1–5) and why\n5. Precise, small, and it named the exact call sites. The one stumble was mine: I guessed the deck storage key in a test; the spec could have named it.\nEOF\ncat > _diary/pt.md <<'EOF'\n## O que recebi\nUma spec clara: linhas `#` viram títulos de seção, e um menu \"Study\" restringe as contagens, o Start review e o Next review a uma seção. Parser, tipo Card e agendamentos ficam intactos.\n\n## O que fiz\nCriei `src/sections.ts` (puro), `loadSection`/`saveSection` (`fc.section`), um `#section-picker` oculto por padrão no `index.html` e a ligação no `app.ts`: `selection()`, as duas chamadas de `nextReview` e o prefixo do resumo usam os cartões da seção. Atualizei o README. Adicionei 15 testes (248 no total, todos passando; o build passa).\n\n## Onde desviei e por quê\nSem desvios. Meus testes de UI são um pouco mais compactos que a lista da spec, mas cobrem todos os comportamentos pedidos.\n\n## Minha nota para a spec recebida (1–5) e por quê\n5. Precisa, pequena e apontou os pontos exatos de chamada. O tropeço foi meu: chutei a chave de armazenamento do baralho num teste; a spec poderia tê-la citado.\nEOF\necho 5 > _diary/score.txt"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] Day 21 is implemented. `npm test` passes with 248 tests (233 before), and `npm run build` succeeds with no TypeScript errors. There's no browser run, since the sandbox can't open a port, so the UI is checked only through the jsdom tests.
+
+- **Sections:** `src/sections.ts` is new and pure. `headingText`, `cardSections`, `sectionNames` and `cardsInSection` work as the spec describes. `parser.ts` is unchanged.
+- **Storage:** `loadSection` and `saveSection` use the key `fc.section`.
+- **Study dropdown:** `#section-picker` is hidden unless the deck has two or more sections. The summary counts, Start review, the session's cards and both "Next review" lines follow the chosen section. A stored name that's missing from the deck falls back to All cards without overwriting `fc.section`.
+- **README:** it now describes sections under Card format and lists Study among the settings not included in backups.
+- **Tests:** new `tests/sections.test.ts` and `tests/sections-ui.test.ts`, plus `loadSection`/`saveSection` tests in `tests/storage.test.ts`. No existing expected value changed.
+- **Deviations:** none. `DEVIATIONS.md` only notes that the Next-review summary check sits inside test 14.
+- **Diary:** written in `_diary/pt.md` and `_diary/en.md`. I scored the spec 5.
+
+My first section-restore test used the wrong storage key (`fc.deck` instead of `fc.deckText`). I fixed it, and the final run is clean.
+
+=== session end · success · turns 26
+Day 21 is implemented. `npm test` passes with 248 tests (233 before), and `npm run build` succeeds with no TypeScript errors. There's no browser run, since the sandbox can't open a port, so the UI is checked only through the jsdom tests.
+
+- **Sections:** `src/sections.ts` is new and pure. `headingText`, `cardSections`, `sectionNames` and `cardsInSection` work as the spec describes. `parser.ts` is unchanged.
+- **Storage:** `loadSection` and `saveSection` use the key `fc.section`.
+- **Study dropdown:** `#section-picker` is hidden unless the deck has two or more sections. The summary counts, Start review, the session's cards and both "Next review" lines follow the chosen section. A stored name that's missing from the deck falls back to All cards without overwriting `fc.section`.
+- **README:** it now describes sections under Card format and lists Study among the settings not included in backups.
+- **Tests:** new `tests/sections.test.ts` and `tests/sections-ui.test.ts`, plus `loadSection`/`saveSection` tests in `tests/storage.test.ts`. No existing expected value changed.
+- **Deviations:** none. `DEVIATIONS.md` only notes that the Next-review summary check sits inside test 14.
+- **Diary:** written in `_diary/pt.md` and `_diary/en.md`. I scored the spec 5.
+
+My first section-restore test used the wrong storage key (`fc.deck` instead of `fc.deckText`). I fixed it, and the final run is clean.
