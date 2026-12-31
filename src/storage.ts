@@ -132,3 +132,21 @@ export function loadActivity(): Activity {
 export function saveActivity(activity: Activity): void {
   write(ACTIVITY_KEY, JSON.stringify(activity));
 }
+
+const SECTION_KEY = 'fc.section';
+
+/** The stored section name, or '' if missing, invalid or not a string. */
+export function loadSection(): string {
+  const raw = read(SECTION_KEY);
+  if (raw === null) return '';
+  try {
+    const value: unknown = JSON.parse(raw);
+    return typeof value === 'string' ? value : '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveSection(name: string): void {
+  write(SECTION_KEY, JSON.stringify(name));
+}
