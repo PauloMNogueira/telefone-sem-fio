@@ -1,6 +1,20 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadActivity, saveActivity, loadNewPerDay, loadNewSeen, saveNewPerDay, saveNewSeen, loadShuffle, saveShuffle, loadTypeAnswer, saveTypeAnswer } from '../src/storage';
+import { loadActivity, saveActivity, loadNewPerDay, loadNewSeen, saveNewPerDay, saveNewSeen, loadShuffle, saveShuffle, loadTypeAnswer, saveTypeAnswer, loadSection, saveSection } from '../src/storage';
+
+describe('fc.section', () => {
+  it('is empty when missing, invalid or not a string', () => {
+    expect(loadSection()).toBe('');
+    localStorage.setItem('fc.section', 'nope');
+    expect(loadSection()).toBe('');
+    localStorage.setItem('fc.section', '5');
+    expect(loadSection()).toBe('');
+  });
+  it('round-trips', () => {
+    saveSection('Verbs');
+    expect(loadSection()).toBe('Verbs');
+  });
+});
 
 beforeEach(() => localStorage.clear());
 

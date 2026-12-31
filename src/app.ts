@@ -8,6 +8,8 @@ import {
   loadNewPerDay,
   loadShuffle,
   saveShuffle,
+  loadSection,
+  saveSection,
   loadTypeAnswer,
   saveTypeAnswer,
   loadNewSeen,
@@ -36,6 +38,7 @@ import {
 } from './session';
 import { checkAnswer } from './answer';
 import { shuffle } from './shuffle';
+import { cardSections, cardsInSection, sectionNames } from './sections';
 import { SAMPLE_DECK } from './sample';
 import './style.css';
 
@@ -115,12 +118,37 @@ export function init(): () => void {
   newPerDayInput.value = String(newPerDay);
   let shuffleOn = loadShuffle();
   shuffleInput.checked = shuffleOn;
+  let sectionChoice = loadSection();
+  let sections = new Map<string, string>();
+  const sectionPicker = element('section-picker');
+  const sectionSelect = element<HTMLSelectElement>('section');
   let typeAnswerOn = loadTypeAnswer();
   typeAnswerInput.checked = typeAnswerOn;
 
+  function effectiveSection(): string {
+    return sectionNames(cards, sections).includes(sectionChoice) ? sectionChoice : '';
+  }
+
+  function studyCards(): Card[] {
+    return cardsInSection(cards, sections, effectiveSection());
+  }
+
+  function renderSectionPicker(): void {
+    const names = sectionNames(cards, sections);
+    sectionSelect.innerHTML = '';
+    for (const [value, text] of [['', 'All cards'], ...names.map((n) => [n, n])]) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      sectionSelect.appendChild(option);
+    }
+    sectionSelect.value = effectiveSection();
+    sectionPicker.hidden = names.length < 2;
+  }
+
   function selection(): ReturnType<typeof selectToday> {
     const day = todayString(new Date());
-    return selectToday(cards, states, day, newPerDay, loadNewSeen(day));
+    return selectToday(studyCards(), states, day, newPerDay, loadNewSeen(day));
   }
 
   function renderActivity(): void {
@@ -135,11 +163,13 @@ export function init(): () => void {
     const { review, fresh, newWaiting } = selection();
     const due = review.length + fresh.length;
     const dirty = loadedText !== null && deckText.value !== loadedText;
-    const next = due === 0 ? nextReview(cards, states, todayString(new Date())) : null;
+    const section = effectiveSection();
+    const studied = studyCards();
+    const next = due === 0 ? nextReview(studied, states, todayString(new Date())) : null;
     const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
     const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
     summary.textContent =
-      `${plural(cards.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${section !== '' ? `Section "${section}": ` : ''}${plural(studied.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
       `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
     startButton.disabled = due === 0 || dirty;
     renderActivity();
@@ -325,6 +355,8 @@ export function init(): () => void {
     const result = parseDeck(text);
     cards = result.cards;
     loadedText = text;
+    sections = cardSections(text, cards);
+    renderSectionPicker();
     renderErrors(result.errors);
     renderSummary();
   }
@@ -364,7 +396,7 @@ export function init(): () => void {
       sessionSummary.textContent =
         `${plural(history.length, 'grade')}: ${counts.again} Again, ${counts.hard} Hard, ` +
         `${counts.good} Good, ${counts.easy} Easy.`;
-      const next = nextReview(cards, states, todayString(new Date()));
+      const next = nextReview(studyCards(), states, todayString(new Date()));
       nextReviewText.textContent = next ? formatNextReview(next, todayString(new Date())) : '';
       nextReviewText.hidden = next === null;
       doneButton.focus();
@@ -530,6 +562,11 @@ export function init(): () => void {
     importNote = '';
     saveDeckText(deckText.value);
     loadDeck(deckText.value);
+  });
+  sectionSelect.addEventListener('change', () => {
+    sectionChoice = sectionSelect.value;
+    saveSection(sectionChoice);
+    renderSummary();
   });
   shuffleInput.addEventListener('change', () => {
     shuffleOn = shuffleInput.checked;
