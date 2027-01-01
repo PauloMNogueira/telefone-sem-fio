@@ -39,7 +39,7 @@ Japan :: Tokyo
 Brazil :: Brasília
 ```
 
-- Empty lines and lines starting with `#` are ignored as cards. A `#` line also starts a section named after its text (a `#` line with no text ends it). When a deck has two or more sections, **Study** in the deck view picks **All cards** or one section, and the due counts, **Start review** and "Next review" then cover only that section. Schedules, the Cards list, the forecast and the new-cards-per-day limit stay whole-deck. The choice is remembered in the browser.
+- Empty lines and lines starting with `#` are ignored as cards. A `#` line also starts a section named after its text (a `#` line with no text ends it). When a deck has two or more sections, **Study** in the deck view (it only appears, and only applies, when the deck has two or more sections) picks **All cards** or one section, each choice showing how many cards are due in it, and the due counts, **Start review** and "Next review" then cover only that section. Schedules, the Cards list, the forecast and the new-cards-per-day limit stay whole-deck. The choice is remembered in the browser.
 - The line is split at the first `::`, so the back may contain `::` too.
 - Lines without `::`, with an empty side, or repeating an earlier card are reported with their line number and skipped.
 - A card is identified by its text. You can reorder lines or add new ones without losing any schedule. Editing a line in the textarea makes it a new card, but **Edit** in the **Cards** list, or **Edit** (or `E`) during a review, fixes the current card in place: the deck line is rewritten and its schedule is kept. An edit clears Undo.

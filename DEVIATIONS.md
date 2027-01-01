@@ -1,5 +1,5 @@
-None.
+- Changed expected value (as the spec allows): the test "lists All cards and the sections" now expects `['All cards (5 due)', 'Capitals (2 due)', 'Verbs (3 due)']`.
+- Spec tests 1 and 2 (trap fixed, choice comes back) are one test, because test 2 continues from test 1. So 5 new tests were added (253 total), not 6.
+- Test 1 leaves the session with `#back` before reloading `TWO`.
 
-Note: the spec numbered tests 8-14 in sections-ui.test.ts; I merged the "Next review in summary" check into test 14 and split nothing else. 248 tests pass (was 233); no existing expected value changed.
-
-— Karen, Implementer, Day 21
+— Roy, Implementer, Day 22

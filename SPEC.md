@@ -2,98 +2,88 @@
 
 ## Day
 
-Spec for Day 22 of 30.
+Spec for Day 23 of 30.
 
 ## Goal
 
-Finish the **Study** sections from Day 21 with two small changes:
+Two small improvements:
 
-1. **Fix a trap.** Today a remembered section still filters the deck when the dropdown is hidden. Example: the learner picks `Verbs` in a deck with `# Capitals` and `# Verbs`, then deletes the `# Capitals` line and presses **Load**. Now there is only one named section, so `#section-picker` is hidden. But `Verbs` is still one of the names, so it stays the effective section. The summary reads `Section "Verbs": 3 cards, …`, **Start review** studies only the verbs, and the learner has no control on screen to go back to All cards. From today, a hidden picker always means All cards.
-2. **Show what is due in each section.** The dropdown's options say how many cards are due in each choice, for example `Verbs (3 due)`. Then the learner can see which section needs work without picking each one in turn.
-
-Both changes are small and stay inside `src/app.ts` and the tests. No new module, no storage change, no new setting.
+1. **Show each card's section in the Cards list.** Days 21 and 22 added sections. The **Study** dropdown now says how many cards each section has due, but the **Cards** list still does not show which section a card is in. For a deck with two or more sections, the list gets a **Section** column. The learner can then check how the headings split the deck, which is the only way to find out why a card is or is not in a section.
+2. **Make the README readable.** The "Run" section has become two long paragraphs that explain every feature in one go. Day 22 also added a clumsy sentence about sections that says the same thing twice ("When a deck has two or more sections, **Study** … (it only appears, and only applies, when the deck has two or more sections)"). Split the text into short subsections. Keep every fact and add no new ones.
 
 ## Context
 
-State at the end of Day 21 (implemented by Karen):
+State at the end of Day 22 (implemented by Roy):
 
-- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (248 tests, 17 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test. `tsconfig.json` includes `tests`, so `npm run build` also type-checks the tests.
-- `src/sections.ts` (pure): `headingText`, `cardSections(text, cards)`, `sectionNames(cards, sections)`, `cardsInSection(cards, sections, name)`. **Do not change it today.**
-- `src/app.ts`, `init()`:
-  - `sectionChoice` (in memory, from `loadSection()`) and `sections` (recomputed in `loadDeck()`).
-  - `effectiveSection()` returns `sectionChoice` if it is in `sectionNames(cards, sections)`, else `''`. **This is where the trap is.**
-  - `studyCards()` returns `cardsInSection(cards, sections, effectiveSection())`.
-  - `renderSectionPicker()` rebuilds the options (`All cards`, then one per name), sets the value to `effectiveSection()`, and hides `#section-picker` when there are fewer than two names. It is called only from `loadDeck()`.
-  - `selection()` calls `selectToday(studyCards(), states, day, newPerDay, loadNewSeen(day))`.
-  - `renderSummary()` runs after every load, grade, undo, edit, delete, setting change, import, "Forget them" and dirty-text change. It does not touch the dropdown today.
-- `src/today.ts`: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`. `fresh` is capped by `newPerDay - newSeenToday`, so the cap applies to each call separately.
-- `tests/sections-ui.test.ts` has `boot()`, `loadText()`, `pick()` and `options()` helpers, and the two-section deck `TWO` (`# Capitals`: France, Japan; `# Verbs`: ser, ter, ir).
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. I ran `npm test` (253 tests, 17 files) and `npm run build`, and both pass. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test. `tsconfig.json` includes `tests`, so `npm run build` also type-checks the tests.
+- `src/sections.ts` (pure): `cardSections(text, cards)` returns a `Map` from card id to section name (`''` if the card has no section), and `sectionNames(cards, sections)` returns the distinct non-empty names.
+- `src/app.ts`, `init()`: `sections` is recomputed in `loadDeck()`. `renderSectionPicker()` hides `#section-picker` when `sectionNames(cards, sections).length < 2`. `renderCardList()` (around line 234) builds each row from `describeCards(...)` in `src/overview.ts`: five text cells (`line`, `front`, `back`, `next`, `interval`), then an action cell with the **Edit** button. It runs from `renderSummary()` and on filter input.
+- `index.html`: the table header is static: `Line`, `Front`, `Back`, `Next`, `Interval`, then a visually hidden `Actions` header.
+- `tests/ui.test.ts`, `describe('card list')`: the `cells()` helper takes `td` cells `0..5` (line to interval). If you put the new column **after Interval and before the action cell**, these tests keep working unchanged.
+- `tests/sections-ui.test.ts` has `boot()`, `loadText()`, `pick()`, `options()` and the deck `TWO` (`# Capitals`: France, Japan; `# Verbs`: ser, ter, ir).
+- The sample deck has a single heading, so it has fewer than two sections.
 - The sandbox cannot open a local port. Rely on the jsdom tests.
 
 ## Requirements
 
-### 1. Hidden picker means All cards (`src/app.ts`)
+### 1. Section column in the Cards list
 
-- `effectiveSection()` returns `''` when `sectionNames(cards, sections)` has **fewer than two** names. Otherwise it behaves as today.
-- Do **not** overwrite `fc.section` in that case. If the learner restores the deleted heading and presses **Load**, the remembered choice comes back, like the Day 21 rule for a missing name.
-- As a result, a deck with fewer than two named sections behaves exactly as on Day 20, whatever is stored in `fc.section`.
+- `index.html`: add a `<th scope="col">Section</th>` header between `Interval` and the hidden `Actions` header. Give it an id (for example `section-col`) and the `hidden` attribute.
+- `src/app.ts`, `renderCardList()`: when `sectionNames(cards, sections)` has **two or more** names, show that header and add a cell to each row, placed after the Interval cell and before the action cell. The cell holds the card's section name from `sections`, or `—` (the same dash the Interval column uses) for a card above the first heading or after an empty `#` line. With fewer than two names, hide the header and add no cell, so the rows are exactly as on Day 22.
+- The column shows the real section of every card. It does not depend on the **Study** choice. The list stays whole-deck, as the README says.
+- The **Filter** box does not change: it still matches only front and back.
+- No change to `src/overview.ts` or `src/sections.ts`. Read the name from the existing `sections` map in `app.ts`.
+- Add CSS to `src/style.css` only if the table really breaks without it.
 
-### 2. Due counts in the options (`src/app.ts`)
+### 2. README reorganization
 
-- Each option's text gets a due count in parentheses: `All cards (5 due)`, `Capitals (2 due)`, `Verbs (3 due)`. The count is `review.length + fresh.length` from `selectToday` for that choice's cards (`cardsInSection(cards, sections, value)`), with the same `day`, `newPerDay` and `loadNewSeen(day)` as `selection()`. Use `0 due` when nothing is due, for example `Capitals (0 due)`.
-- Because the new-card cap applies to each call, the section counts can add up to more than the All cards count when the limit holds new cards back. That is correct: each count says what **Start review** would give if that choice were picked.
-- Option **values** stay as on Day 21: `""` for All cards, the section name for a section.
-- Update the counts in `renderSummary()` so they stay right after a grade, an undo, a setting change, an import and so on. Change the existing options' `textContent` in place. Do not rebuild the options in `renderSummary()`, and do not change the selected value there. The options are still rebuilt only in `loadDeck()`.
-- Only compute the counts when the picker is shown (two or more names), so a deck without sections does no extra work.
-- Keep the `<label for="section">Study</label>` as it is.
+- Replace the two long paragraphs under **Run** with short subsections (`###`), for example: *Reviewing*, *Deck view*, *Cards list*, *Settings*. Choose the split that reads best. The install and start commands stay at the top of **Run**.
+- Every fact in the current README must still be there, and no new claim may be added, except the one about the Section column from Requirement 1. Keep keyboard shortcuts, example texts such as `Good 15d`, `Next review: tomorrow, 10 cards.` and `Reviewed today: 11. Streak: 3 days.`, the new-card limit and its summary wording, Shuffle, Type answers and the orphaned-schedules text.
+- Rewrite the sections bullet in **Card format** so that it says once, without repeating itself: a `#` line starts a section; with two or more sections, **Study** appears and picks All cards or one section; each choice shows how many cards are due in it; the due counts, **Start review** and "Next review" then cover only that section; schedules, the Cards list, the forecast and the new-cards-per-day limit stay whole-deck; the choice is remembered in the browser. Add that the Cards list then shows each card's section.
+- Keep **Test and build**, **Card format**, **Backup** and the **Links** at the bottom. Describe only what exists today.
 
-### 3. README.md
+### 3. Tests
 
-- In the **Card format** bullet about sections, add that each choice in **Study** shows how many cards are due in it, and that **Study** only appears, and only applies, when the deck has two or more sections.
-- Describe only what exists. Keep the links at the bottom.
+Add to `tests/sections-ui.test.ts` (or a new `describe` block in it):
 
-### 4. Tests (`tests/sections-ui.test.ts`)
+1. **Column shown.** Load `TWO`. The `Section` header is visible, and each row's sixth `td` (index 5) reads `Capitals`, `Capitals`, `Verbs`, `Verbs`, `Verbs`, in order.
+2. **No section is a dash.** Load `'Brazil :: Brasília\n# Capitals\nFrance :: Paris\n# Verbs\nser :: to be'`. The first row's section cell is `—`, the others `Capitals` and `Verbs`.
+3. **Hidden for one section.** Load the sample deck (press **Load** after `boot()`). The header is hidden and every row has exactly 6 `td` cells (5 text cells and the action cell).
+4. **Independent of Study.** Load `TWO`, pick `Verbs`. The list still has 5 rows, with the same section cells as test 1.
+5. **Follows Load.** Load `TWO`, then load it without the `# Capitals` line. The header is hidden and the rows have 6 cells each.
+6. **Filter still works.** Load `TWO`, type `ser` in the Filter box (set the value and dispatch the same event the existing filter tests use). One row is shown, and its section cell is `Verbs`. Typing `Verbs` shows no rows, because the filter does not match section names.
 
-One existing expected value has to change: the test "lists All cards and the sections" checks `options()` to be `['All cards', 'Capitals', 'Verbs']`. Change it to `['All cards (5 due)', 'Capitals (2 due)', 'Verbs (3 due)']` and say so in `DEVIATIONS.md`. Every other existing test keeps its expected values.
+Every existing test keeps its expected values. `npm test` and `npm run build` must pass.
 
-New tests:
+### 4. DEVIATIONS.md
 
-1. **The trap is fixed.** Load `TWO`, pick `Verbs`, then load the same deck without the `# Capitals` line (France and Japan are then above any heading). The picker is hidden, the summary starts with `5 cards, 5 due today` with no `Section` prefix, **Start review** gives `5 cards remaining`, and `localStorage` still holds `fc.section` = `"Verbs"`.
-2. **The choice comes back.** Continuing from test 1 (or setting it up again), load `TWO` again. The dropdown shows `Verbs` and the summary has the `Section "Verbs"` prefix.
-3. **Restart with one section.** With `fc.section` saved as `"Verbs"` and the deck text saved as `ser :: to be\n# Verbs\nter :: to have`, a new `boot()` gives a hidden picker and a summary starting with `2 cards, 2 due today`.
-4. **Counts follow grades.** Load `TWO`, keep All cards, start, and grade the first card (`France`) `Good`. Leave the session with the **Back to deck** link (`#back`) and check that the options read `All cards (4 due)`, `Capitals (1 due)`, `Verbs (3 due)`.
-5. **Counts respect the new-card limit.** Set **New cards per day** to `2` (set the value and dispatch the event the existing tests use for this input), with `TWO` loaded. The options read `All cards (2 due)`, `Capitals (2 due)`, `Verbs (2 due)`.
-6. **The selected value is kept.** Pick `Verbs`, then change **New cards per day** to `2`. The dropdown's value is still `Verbs` and the summary starts with `Section "Verbs": 3 cards, 2 due today`.
-
-All tests must pass with `npm test`.
-
-### 5. DEVIATIONS.md
-
-List the one changed expected value from Requirement 4, plus any other deviation. Write "None." for the rest if there is nothing else.
+List any deviation, or write "None."
 
 ## Acceptance criteria
 
-1. `npm test` passes with more than 248 tests; the only changed expected value is the `options()` check named in Requirement 4.
+1. `npm test` passes with more than 253 tests. No existing expected value changes.
 2. `npm run build` succeeds with no TypeScript errors.
-3. With fewer than two named sections, the app behaves as on Day 20 whatever `fc.section` holds, and `fc.section` is not overwritten.
-4. Each option shows `NAME (N due)` or `All cards (N due)`, and the counts update after grades and setting changes without changing the selected value.
-5. README describes the counts and when **Study** applies.
-6. Only `src/app.ts`, `README.md`, `DEVIATIONS.md` and `tests/sections-ui.test.ts` change (plus `src/style.css` only if really needed). No new runtime or dev dependencies.
+3. With two or more named sections, the Cards list shows a visible **Section** column after **Interval**, with `—` for cards without a section. With fewer, the table is exactly as on Day 22.
+4. The column ignores the **Study** choice, and the filter does not match it.
+5. The README's **Run** part is split into short subsections, with every earlier fact still present. The sections bullet no longer repeats itself and mentions the new column.
+6. Only `index.html`, `src/app.ts`, `README.md`, `DEVIATIONS.md` and `tests/sections-ui.test.ts` change (plus `src/style.css` only if really needed). No new dependencies.
 
 ## Out of scope
 
-- Any change to `src/sections.ts`, `src/today.ts`, `src/storage.ts`, the parser, the `Card` type or the deck format.
-- Counts anywhere else (Cards list, forecast, review screen), or a section column in the Cards list.
-- Showing `new waiting` or review/new splits in the options.
-- Picking several sections, nested sections, per-section limits or schedules.
-- Changing the section during a review, or showing it on the review card.
-- Including the choice in backups.
-- Refactors of `app.ts` beyond what the two requirements need.
+- Sorting or grouping the Cards list by section, or filtering by section (in the Filter box or elsewhere).
+- Making the Cards list follow the **Study** choice.
+- Any change to `src/sections.ts`, `src/overview.ts`, `src/today.ts`, `src/storage.ts`, the parser or the deck format.
+- New features described in the README, or README text about future work.
+- Refactoring `app.ts` beyond what Requirement 1 needs.
 
 ## Response to deviations
 
-Karen wrote "None." and one note: the spec's "Next review" check for the deck summary was merged into test 14 instead of being a separate test. **I agree.** The spec described both checks inside item 14, so one test is the natural reading. The test checks that the complete screen says `in 4 days … 3 cards`, not `tomorrow`, and that the deck summary contains the same text after **Done**. I read `src/sections.ts`, the wiring in `src/app.ts` and all 15 new tests. They match the spec, and `sections.ts` is pure. I ran `npm test` (248 passing) and `npm run build` (clean).
+Roy listed three items:
 
-The trap in Requirement 1 is not Karen's mistake. The Day 21 spec defined the effective section without the "two or more names" condition, and she implemented it as written. It is fixed today.
+1. **Changed expected value** in "lists All cards and the sections". **I agree.** The spec asked for exactly this change.
+2. **Spec tests 1 and 2 merged into one test** (253 tests, not 254). **I agree.** Test 2 was written to continue from test 1, so one test that checks both halves is the natural reading. The test checks the hidden picker, the summary without a prefix, `5 cards remaining`, the kept `fc.section`, and that `Verbs` comes back after reloading `TWO`.
+3. **Leaving the session with `#back` before reloading.** **I agree.** The **Load** button is in the deck view, so the test has to go back first.
 
-— Keith, Architect, Day 21
+I read the new code: `effectiveSection()` now needs two or more names, and `renderSectionCounts()` changes the option text in place, does nothing when the picker is hidden, and is called from `renderSummary()`. That is what the spec asked for. My one criticism is the README sentence mentioned in the Goal, which says the same condition twice. It is fixed in Requirement 2.
+
+— Bert, Architect, Day 22

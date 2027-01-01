@@ -46,7 +46,7 @@ describe('study sections', () => {
     await boot();
     loadText(TWO);
     expect($('section-picker').hidden).toBe(false);
-    expect(options()).toEqual(['All cards', 'Capitals', 'Verbs']);
+    expect(options()).toEqual(['All cards (5 due)', 'Capitals (2 due)', 'Verbs (3 due)']);
     expect(($('section') as HTMLSelectElement).value).toBe('');
     expect($('summary').textContent).toMatch(/^5 cards, 5 due today/);
   });
@@ -106,5 +106,61 @@ describe('study sections', () => {
     expect($('next-review').textContent).not.toMatch(/tomorrow/);
     click('done');
     expect($('summary').textContent).toContain($('next-review').textContent!);
+  });
+
+  const NO_CAPITALS = 'France :: Paris\nJapan :: Tokyo\n# Verbs\nser :: to be\nter :: to have\nir :: to go';
+
+  it('a hidden picker means All cards, and the choice comes back', async () => {
+    await boot();
+    loadText(TWO);
+    pick('Verbs');
+    loadText(NO_CAPITALS);
+    expect($('section-picker').hidden).toBe(true);
+    expect($('summary').textContent).toMatch(/^5 cards, 5 due today/);
+    click('start');
+    expect($('remaining').textContent).toBe('5 cards remaining');
+    expect(localStorage.getItem('fc.section')).toBe('"Verbs"');
+    click('back');
+    loadText(TWO);
+    expect(($('section') as HTMLSelectElement).value).toBe('Verbs');
+    expect($('summary').textContent).toMatch(/^Section "Verbs"/);
+  });
+
+  it('restart with one section ignores the saved choice', async () => {
+    localStorage.setItem('fc.section', '"Verbs"');
+    localStorage.setItem('fc.deckText', 'ser :: to be\n# Verbs\nter :: to have');
+    await boot();
+    expect($('section-picker').hidden).toBe(true);
+    expect($('summary').textContent).toMatch(/^2 cards, 2 due today/);
+  });
+
+  it('counts follow grades', async () => {
+    await boot();
+    loadText(TWO);
+    click('start');
+    key(' ');
+    key('3');
+    click('back');
+    expect(options()).toEqual(['All cards (4 due)', 'Capitals (1 due)', 'Verbs (3 due)']);
+  });
+
+  it('counts respect the new-card limit', async () => {
+    await boot();
+    loadText(TWO);
+    const input = $('new-per-day') as HTMLInputElement;
+    input.value = '2';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(options()).toEqual(['All cards (2 due)', 'Capitals (2 due)', 'Verbs (2 due)']);
+  });
+
+  it('keeps the selected value when counts change', async () => {
+    await boot();
+    loadText(TWO);
+    pick('Verbs');
+    const input = $('new-per-day') as HTMLInputElement;
+    input.value = '2';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(($('section') as HTMLSelectElement).value).toBe('Verbs');
+    expect($('summary').textContent).toMatch(/^Section "Verbs": 3 cards, 2 due today/);
   });
 });
