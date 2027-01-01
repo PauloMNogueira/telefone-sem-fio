@@ -126,7 +126,8 @@ export function init(): () => void {
   typeAnswerInput.checked = typeAnswerOn;
 
   function effectiveSection(): string {
-    return sectionNames(cards, sections).includes(sectionChoice) ? sectionChoice : '';
+    const names = sectionNames(cards, sections);
+    return names.length >= 2 && names.includes(sectionChoice) ? sectionChoice : '';
   }
 
   function studyCards(): Card[] {
@@ -144,6 +145,17 @@ export function init(): () => void {
     }
     sectionSelect.value = effectiveSection();
     sectionPicker.hidden = names.length < 2;
+  }
+
+  function renderSectionCounts(): void {
+    if (sectionPicker.hidden) return;
+    const day = todayString(new Date());
+    const seen = loadNewSeen(day);
+    for (const option of Array.from(sectionSelect.options)) {
+      const r = selectToday(cardsInSection(cards, sections, option.value), states, day, newPerDay, seen);
+      const label = option.value === '' ? 'All cards' : option.value;
+      option.textContent = `${label} (${r.review.length + r.fresh.length} due)`;
+    }
   }
 
   function selection(): ReturnType<typeof selectToday> {
@@ -172,6 +184,7 @@ export function init(): () => void {
       `${section !== '' ? `Section "${section}": ` : ''}${plural(studied.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
       `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
     startButton.disabled = due === 0 || dirty;
+    renderSectionCounts();
     renderActivity();
     renderForecast();
     renderOrphans();
