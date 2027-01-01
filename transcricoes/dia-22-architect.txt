@@ -1,0 +1,612 @@
+=== session start · model claude-opus-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Bash] {"command": "ls -la && cat SPEC.md && cat DEVIATIONS.md && cat README.md && ls -R | grep -v node_modules | head -80"}
+
+[tool_result] total 232
+drwxr-xr-x@ 17 paulonogueira  wheel    544 Jan  1 08:30 .
+drwxr-xr-x@  3 paulonogueira  wheel     96 Jan  1 08:30 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 Jan  1 08:30 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 Dec 31 08:48 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel    411 Jan  1 08:30 DEVIATIONS.md
+-rw-r--r--@  1 paulonogueira  wheel    147 Dec 31 08:48 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   6173 Jan  1 08:30 README.md
+-rw-r--r--@  1 paulonogueira  wheel   9072 Dec 31 08:48 SPEC.md
+drwxr-xr-x@  4 paulonogueira  wheel    128 Jan  1 08:30 dist
+-rw-r--r--@  1 paulonogueira  wheel   5430 Dec 31 08:48 index.html
+drwxr-xr-x@ 68 paulonogueira  wheel   2176 Jan  1 08:30 node_modules
+-rw-r--r--@  1 paulonogueira  wheel  61500 Jan  1 08:30 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 Dec 31 08:48 package.json
+drwxr-xr-x@ 20 paulonogueira  wheel    640 Dec 31 08:48 src
+drwxr-xr-x@ 19 paulonogueira  wheel    608 Dec 31 08:48 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 Dec 31 08:48 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 Dec 31 08:48 vite.config.ts
+# SPEC.md
+
+## Day
+
+Spec for Day 22 of 30.
+
+## Goal
+
+Finish the **Study** sections from Day 21 with two small changes:
+
+1. **Fix a trap.** Today a remembered section still filters the deck when the dropdown is hidden. Example: the learner picks `Verbs` in a deck with `# Capitals` and `# Verbs`, then deletes the `# Capitals` line and presses **Load**. Now there is only one named section, so `#section-picker` is hidden. But `Verbs` is still one of the names, so it stays the effective section. The summary reads `Section "Verbs": 3 cards, …`, **Start review** studies only the verbs, and the learner has no control on screen to go back to All cards. From today, a hidden picker always means All cards.
+2. **Show what is due in each section.** The dropdown's options say how many cards are due in each choice, for example `Verbs (3 due)`. Then the learner can see which section needs work without picking each one in turn.
+
+Both changes are small and stay inside `src/app.ts` and the tests. No new module, no storage change, no new setting.
+
+## Context
+
+State at the end of Day 21 (implemented by Karen):
+
+- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (248 tests, 17 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test. `tsconfig.json` includes `tests`, so `npm run build` also type-checks the tests.
+- `src/sections.ts` (pure): `headingText`, `cardSections(text, cards)`, `sectionNames(cards, sections)`, `cardsInSection(cards, sections, name)`. **Do not change it today.**
+- `src/app.ts`, `init()`:
+  - `sectionChoice` (in memory, from `loadSection()`) and `sections` (recomputed in `loadDeck()`).
+  - `effectiveSection()` returns `sectionChoice` if it is in `sectionNames(cards, sections)`, else `''`. **This is where the trap is.**
+  - `studyCards()` returns `cardsInSection(cards, sections, effectiveSection())`.
+  - `renderSectionPicker()` rebuilds the options (`All cards`, then one per name), sets the value to `effectiveSection()`, and hides `#section-picker` when there are fewer than two names. It is called only from `loadDeck()`.
+  - `selection()` calls `selectToday(studyCards(), states, day, newPerDay, loadNewSeen(day))`.
+  - `renderSummary()` runs after every load, grade, undo, edit, delete, setting change, import, "Forget them" and dirty-text change. It does not touch the dropdown today.
+- `src/today.ts`: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`. `fresh` is capped by `newPerDay - newSeenToday`, so the cap applies to each call separately.
+- `tests/sections-ui.test.ts` has `boot()`, `loadText()`, `pick()` and `options()` helpers, and the two-section deck `TWO` (`# Capitals`: France, Japan; `# Verbs`: ser, ter, ir).
+- The sandbox cannot open a local port. Rely on 
+… [13676 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "npm test 2>&1 | tail -15; npm run build 2>&1 | tail -5; grep -n \"ection\" src/app.ts | head -60; wc -l src/*.ts; cat PROPOSALS.md"}
+
+[tool_result] > telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22
+
+Not implemented: navigation to another Document
+
+ Test Files  17 passed (17)
+      Tests  253 passed (253)
+   Start at  08:30:49
+   Duration  920ms (environment 48%, tests 40%, import 6%, transform 4%, worker 2%)
+
+dist/index.html                  5.53 kB │ gzip: 1.45 kB
+dist/assets/index-XGPU8VpD.css   1.89 kB │ gzip: 0.78 kB
+dist/assets/index-CrRRO04s.js   20.09 kB │ gzip: 7.55 kB
+
+✓ built in 23ms
+11:  loadSection,
+12:  saveSection,
+41:import { cardSections, cardsInSection, sectionNames } from './sections';
+121:  let sectionChoice = loadSection();
+122:  let sections = new Map<string, string>();
+123:  const sectionPicker = element('section-picker');
+124:  const sectionSelect = element<HTMLSelectElement>('section');
+128:  function effectiveSection(): string {
+129:    const names = sectionNames(cards, sections);
+130:    return names.length >= 2 && names.includes(sectionChoice) ? sectionChoice : '';
+134:    return cardsInSection(cards, sections, effectiveSection());
+137:  function renderSectionPicker(): void {
+138:    const names = sectionNames(cards, sections);
+139:    sectionSelect.innerHTML = '';
+144:      sectionSelect.appendChild(option);
+146:    sectionSelect.value = effectiveSection();
+147:    sectionPicker.hidden = names.length < 2;
+150:  function renderSectionCounts(): void {
+151:    if (sectionPicker.hidden) return;
+154:    for (const option of Array.from(sectionSelect.options)) {
+155:      const r = selectToday(cardsInSection(cards, sections, option.value), states, day, newPerDay, seen);
+161:  function selection(): ReturnType<typeof selectToday> {
+175:    const { review, fresh, newWaiting } = selection();
+178:    const section = effectiveSection();
+184:      `${section !== '' ? `Section "${section}": ` : ''}${plural(studied.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+187:    renderSectionCounts();
+218:    const section = document.getElementById('forecast') as HTMLElement;
+222:    section.hidden = cards.length === 0 || total === 0;
+371:    sections = cardSections(text, cards);
+372:    renderSectionPicker();
+386:    const { review, fresh } = selection();
+579:  sectionSelect.addEventListener('change', () => {
+580:    sectionChoice = sectionSelect.value;
+581:    saveSection(sectionChoice);
+      34 src/activity.ts
+      12 src/answer.ts
+     684 src/app.ts
+      40 src/backup.ts
+      64 src/edit.ts
+      34 src/forecast.ts
+       3 src/main.ts
+      18 src/orphans.ts
+      46 src/overview.ts
+      67 src/parser.ts
+      12 src/sample.ts
+     122 src/scheduler.ts
+      42 src/sections.ts
+      63 src/session.ts
+       9 src/shuffle.ts
+     152 src/storage.ts
+      61 src/today.ts
+    1463 total
+# Proposals to change the constitution
+
+Append only. Sign each proposal with your day and role. Proposals are never applied during the experiment.
+
+[tool_use Bash] {"command": "sed -n 110,200p src/app.ts; sed -n 360,400p src/app.ts; sed -n 570,600p src/app.ts; cat index.html; ls tests; cat src/storage.ts | head -60"}
+
+[tool_result]   let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+  let loadedText: string | null = null;
+  let listEditId: string | null = null;
+  const history: { session: Session; states: States; newSeen: number; activity: Activity; grade: Grade }[] = [];
+
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+  let shuffleOn = loadShuffle();
+  shuffleInput.checked = shuffleOn;
+  let sectionChoice = loadSection();
+  let sections = new Map<string, string>();
+  const sectionPicker = element('section-picker');
+  const sectionSelect = element<HTMLSelectElement>('section');
+  let typeAnswerOn = loadTypeAnswer();
+  typeAnswerInput.checked = typeAnswerOn;
+
+  function effectiveSection(): string {
+    const names = sectionNames(cards, sections);
+    return names.length >= 2 && names.includes(sectionChoice) ? sectionChoice : '';
+  }
+
+  function studyCards(): Card[] {
+    return cardsInSection(cards, sections, effectiveSection());
+  }
+
+  function renderSectionPicker(): void {
+    const names = sectionNames(cards, sections);
+    sectionSelect.innerHTML = '';
+    for (const [value, text] of [['', 'All cards'], ...names.map((n) => [n, n])]) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      sectionSelect.appendChild(option);
+    }
+    sectionSelect.value = effectiveSection();
+    sectionPicker.hidden = names.length < 2;
+  }
+
+  function renderSectionCounts(): void {
+    if (sectionPicker.hidden) return;
+    const day = todayString(new Date());
+    const seen = loadNewSeen(day);
+    for (const option of Array.from(sectionSelect.options)) {
+      const r = selectToday(cardsInSection(cards, sections, option.value), states, day, newPerDay, seen);
+      const label = option.value === '' ? 'All cards' : option.value;
+      option.textContent = `${label} (${r.review.length + r.fresh.length} due)`;
+    }
+  }
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(studyCards(), states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderActivity(): void {
+    const today = todayString(new Date());
+    const n = activity[today] ?? 0;
+    const s = streak(activity, today);
+    activityLine.hidden = n === 0 && s === 0;
+    activityLine.textContent = `Reviewed today: ${n}.${s >= 2 ? ` Streak: ${plural(s, 'day')}.` : ''}`;
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const section = effectiveSection();
+    const studied = studyCards();
+    const next = due === 0 ? nextReview(studied, states, todayString(new Date())) : null;
+    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${section !== '' ? `Section "${section}": ` : ''}${plural(studied.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+    renderSectionCounts();
+    renderActivity();
+    renderForecast();
+    renderOrphans();
+    renderCardList();
+  }
+
+  function renderOrphans(): void {
+    const box = element('orphans');
+    const n = orphanedIds(cards, states).length;
+    if (cards.length === 0 || n === 0) {
+      box.hidden = true;
+      return;
+    }
+    const buttons = Array.from(cardRows.querySelectorAll<HTMLButtonElement>('button.row-edit'));
+    const target = buttons[Math.max(index, 0)] ?? buttons[buttons.length - 1];
+    if (target && !target.disabled) target.focus();
+    else (cardList.hidden ? deckText : cardFilter).focus();
+  }
+
+  function loadDeck(text: string): void {
+    closeListEditor(
+… [9364 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "grep -n \"it(\\|test(\" tests/sections-ui.test.ts | tail -10; grep -n \"it(\\|describe(\" tests/ui.test.ts | wc -l; ls dist; cat package.json vite.config.ts"}
+
+[tool_result] 54:  it('picking a section saves it and narrows the summary', async () => {
+62:  it('starts a session with only that section', async () => {
+71:  it('restores the saved section after reload', async () => {
+79:  it('falls back to All cards without overwriting a missing section', async () => {
+89:  it('Next review follows the section', async () => {
+113:  it('a hidden picker means All cards, and the choice comes back', async () => {
+129:  it('restart with one section ignores the saved choice', async () => {
+137:  it('counts follow grades', async () => {
+147:  it('counts respect the new-card limit', async () => {
+156:  it('keeps the selected value when counts change', async () => {
+     121
+assets
+index.html
+{
+  "name": "telefone-sem-fio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "vite",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "jsdom": "^31.2.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
+import { defineConfig } from 'vite';
+
+// Relative base so that dist/ works from any sub-path of a static host.
+export default defineConfig({
+  base: './',
+});
+
+[tool_use Bash] {"command": "sed -n 105,170p tests/sections-ui.test.ts; cat .gitignore"}
+
+[tool_result]     expect($('next-review').textContent).toMatch(/^Next review: in 4 days \(.*\), 3 cards\.$/);
+    expect($('next-review').textContent).not.toMatch(/tomorrow/);
+    click('done');
+    expect($('summary').textContent).toContain($('next-review').textContent!);
+  });
+
+  const NO_CAPITALS = 'France :: Paris\nJapan :: Tokyo\n# Verbs\nser :: to be\nter :: to have\nir :: to go';
+
+  it('a hidden picker means All cards, and the choice comes back', async () => {
+    await boot();
+    loadText(TWO);
+    pick('Verbs');
+    loadText(NO_CAPITALS);
+    expect($('section-picker').hidden).toBe(true);
+    expect($('summary').textContent).toMatch(/^5 cards, 5 due today/);
+    click('start');
+    expect($('remaining').textContent).toBe('5 cards remaining');
+    expect(localStorage.getItem('fc.section')).toBe('"Verbs"');
+    click('back');
+    loadText(TWO);
+    expect(($('section') as HTMLSelectElement).value).toBe('Verbs');
+    expect($('summary').textContent).toMatch(/^Section "Verbs"/);
+  });
+
+  it('restart with one section ignores the saved choice', async () => {
+    localStorage.setItem('fc.section', '"Verbs"');
+    localStorage.setItem('fc.deckText', 'ser :: to be\n# Verbs\nter :: to have');
+    await boot();
+    expect($('section-picker').hidden).toBe(true);
+    expect($('summary').textContent).toMatch(/^2 cards, 2 due today/);
+  });
+
+  it('counts follow grades', async () => {
+    await boot();
+    loadText(TWO);
+    click('start');
+    key(' ');
+    key('3');
+    click('back');
+    expect(options()).toEqual(['All cards (4 due)', 'Capitals (1 due)', 'Verbs (3 due)']);
+  });
+
+  it('counts respect the new-card limit', async () => {
+    await boot();
+    loadText(TWO);
+    const input = $('new-per-day') as HTMLInputElement;
+    input.value = '2';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(options()).toEqual(['All cards (2 due)', 'Capitals (2 due)', 'Verbs (2 due)']);
+  });
+
+  it('keeps the selected value when counts change', async () => {
+    await boot();
+    loadText(TWO);
+    pick('Verbs');
+    const input = $('new-per-day') as HTMLInputElement;
+    input.value = '2';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(($('section') as HTMLSelectElement).value).toBe('Verbs');
+    expect($('summary').textContent).toMatch(/^Section "Verbs": 3 cards, 2 due today/);
+  });
+});
+node_modules/
+dist/
+
+[thinking] 
+
+[assistant] Implementation checks out: 253 tests pass and the build is clean. Next I'm reading the Cards list code to pick tomorrow's scope.
+
+[tool_use Bash] {"command": "grep -n \"function renderCardList\" -A50 src/app.ts; grep -n \"card-rows\\|td\\b\\|cells\\|querySelectorAll('td\\|th\" tests/ui.test.ts | head -30; cat src/sections.ts; cat src/style.css | head -40"}
+
+[tool_result] 234:  function renderCardList(): void {
+235-    cardList.hidden = cards.length === 0;
+236-    const dirty = loadedText !== null && deckText.value !== loadedText;
+237-    const filtering = cardFilter.value.trim() !== '';
+238-    const shown = describeCards(cards, states, todayString(new Date())).filter((row) =>
+239-      matchesFilter(row, cardFilter.value),
+240-    );
+241-    cardListTitle.textContent = filtering ? `Cards (${shown.length} of ${cards.length})` : `Cards (${cards.length})`;
+242-    filterEmpty.hidden = !(filtering && shown.length === 0);
+243-    cardRows.replaceChildren(
+244-      ...shown.map((row) => {
+245-        const tr = document.createElement('tr');
+246-        tr.dataset.id = row.id;
+247-        for (const text of [String(row.line), row.front, row.back, row.next, row.interval]) {
+248-          const td = document.createElement('td');
+249-          td.textContent = text;
+250-          tr.append(td);
+251-        }
+252-        const actionCell = document.createElement('td');
+253-        const button = document.createElement('button');
+254-        button.type = 'button';
+255-        button.className = 'row-edit';
+256-        button.textContent = 'Edit';
+257-        button.disabled = dirty;
+258-        button.setAttribute('aria-label', `Edit line ${row.line}`);
+259-        button.addEventListener('click', () => openListEditor(row.id));
+260-        actionCell.append(button);
+261-        tr.append(actionCell);
+262-        return tr;
+263-      }),
+264-    );
+265-  }
+266-
+267-  function renderErrors(errors: ParseError[]): void {
+268-    errorList.replaceChildren(
+269-      ...errors.map(({ line, message }) => {
+270-        const item = document.createElement('li');
+271-        item.textContent = `Line ${line}: ${message}`;
+272-        return item;
+273-      }),
+274-    );
+275-  }
+276-
+277-  function closeListEditor(): void {
+278-    listForm.hidden = true;
+279-    listError.textContent = '';
+280-    listEditId = null;
+281-  }
+282-
+283-  function focusListRow(id: string): void {
+284-    const tr = Array.from(cardRows.querySelectorAll<HTMLElement>('tr')).find((r) => r.dataset.id === id);
+27:  it('loads the sample deck', async () => {
+123:  it('clamps the limit and ignores empty entries', async () => {
+133:  it('counts a new card once even if graded Again then Good', async () => {
+154:  it('rejects an invalid backup and changes nothing', async () => {
+196:      grade3(); // first grade creates the storage entries
+211:    it('undo after Again removes the re-queued copy', async () => {
+222:    it('undo from the complete screen brings the last card back', async () => {
+274:      expect($('summary').textContent!.endsWith(' Unsaved changes: press Load to use them.')).toBe(true);
+317:  it('summarizes a session with an Again', async () => {
+330:  it('keeps the summary correct after undo', async () => {
+347:    it('shows tomorrow on the complete screen and in the deck summary', async () => {
+361:    it('does not leave the line stale after undo', async () => {
+396:    it('omits the line when something is due', async () => {
+412:  it('edits the back of a card and saves the deck', async () => {
+427:  it('keeps the schedule across an edit', async () => {
+445:    expect(after.length).toBe(10);
+446:    expect(after.filter((k) => !before.includes(k)).length).toBe(1);
+451:  it('ignores shortcuts while the form is open', async () => {
+463:  it('cancels with Escape', async () => {
+481:    expect($('edit-error').textContent).toBe('Another card already has this text.');
+491:    input('edit-back').value = 'other';
+498:  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+499:  const cells = (tr: Element) =>
+500:    Array.from(tr.querySelectorAll('td'))
+502:      .map((td) => td.textContent);
+504:  it('is hidden before Load and lists the loaded deck after', async () => {
+510:    expect(rows()).toHaveLength(10);
+511:    expect(cells(rows()[0])).toEqual(['2', 'France', 'Paris', 'New', '—']);
+523:    for (const tr of rows()
+… [2142 chars truncated]
+
+[thinking] 
+
+[tool_use Bash] {"command": "sed -n 496,503p tests/ui.test.ts; cat src/overview.ts; cat src/sample.ts; sed -n 1,50p tests/sections-ui.test.ts"}
+
+[tool_result] describe('card list', () => {
+  const rows = () => Array.from($('card-rows').querySelectorAll('tr'));
+  const cells = (tr: Element) =>
+    Array.from(tr.querySelectorAll('td'))
+      .slice(0, 5)
+      .map((td) => td.textContent);
+
+import type { Card } from './parser';
+import { addDays, daysBetween, formatInterval, type States } from './scheduler';
+
+export interface CardRow {
+  id: string;
+  line: number;
+  front: string;
+  back: string;
+  next: string;
+  interval: string;
+}
+
+/** One row per card, in deck order, describing when it is next due. */
+export function describeCards(cards: Card[], states: States, today: string): CardRow[] {
+  return cards.map((card) => {
+    const state = states[card.id];
+    let next: string;
+    if (!state) next = 'New';
+    else if (state.due === today) next = 'Today';
+    else if (state.due < today) {
+      const n = daysBetween(state.due, today);
+      next = `Today (${n} ${n === 1 ? 'day' : 'days'} late)`;
+    } else if (state.due === addDays(today, 1)) next = 'Tomorrow';
+    else next = `In ${daysBetween(today, state.due)} days (${state.due})`;
+    return {
+      id: card.id,
+      line: card.line,
+      front: card.front,
+      back: card.back,
+      next,
+      interval: state ? formatInterval(state.interval) : '—',
+    };
+  });
+}
+
+/** Lowercase, with accents removed, for filtering. */
+export function foldText(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** True if the query is blank, or if the folded front or back contains the folded, trimmed query. */
+export function matchesFilter(row: Pick<CardRow, 'front' | 'back'>, query: string): boolean {
+  const q = foldText(query.trim());
+  if (q === '') return true;
+  return foldText(row.front).includes(q) || foldText(row.back).includes(q);
+}
+export const SAMPLE_DECK = `# World capitals: one card per line, written as "front :: back"
+France :: Paris
+Japan :: Tokyo
+Brazil :: Brasília
+Canada :: Ottawa
+Australia :: Canberra
+Egypt :: Cairo
+Kenya :: Nairobi
+Peru :: Lima
+Norway :: Oslo
+Thailand :: Bangkok
+`;
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import html from '../index.html?raw';
+
+const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+let dispose: (() => void) | undefined;
+
+async function boot(): Promise<void> {
+  dispose?.();
+  document.body.innerHTML = body;
+  vi.resetModules();
+  const app = await import('../src/app');
+  dispose = app.init();
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const click = (id: string) => $(id).click();
+const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+const TWO = '# Capitals\nFrance :: Paris\nJapan :: Tokyo\n# Verbs\nser :: to be\nter :: to have\nir :: to go';
+
+const loadText = (text: string) => {
+  ($('deck-text') as HTMLTextAreaElement).value = text;
+  click('load');
+};
+const pick = (name: string) => {
+  const sel = $('section') as HTMLSelectElement;
+  sel.value = name;
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+};
+const options = () => Array.from(($('section') as HTMLSelectElement).options).map((o) => o.textContent);
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('study sections', () => {
+  it('hides the picker for the sample deck', async () => {
+    await boot();
+    click('load');
+    expect($('section-picker').hidden).toBe(true);
+  });
+
+  it('lists All cards and the sections', async () => {
+    await boot();
+    loadText(TWO);
+    expect($('section-picker').hidden).toBe(false);
+    expect(options()).toEqual(['All cards (5 due)', 'Capitals (2 due)', 'Verbs (3 due)']);
+    expect(($('section') as HTMLSelectElement).value).toBe('');
+
+[thinking] 
+
+[assistant] Writing the Day 23 spec: a Section column in the Cards list, plus a README reorganization that keeps every fact.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/SPEC.md", "content": "# SPEC.md\n\n## Day\n\nSpec for Day 23 of 30.\n\n## Goal\n\nTwo small improvements:\n\n1. **Show each card's section in the Cards list.** Days 21 and 22 added sections. The **Study** dropdown now says how many cards each section has due, but the **Cards** list still does not show which section a card is in. For a deck with two or more sections, the list gets a **Section** column. The learner can then check how the headings split the deck, which is the only way to find out why a card is or is not in a section.\n2. **Make the README readable.** The \"Run\" section has become two long paragraphs that explain every feature in one go. Day 22 also added a clumsy sentence about sections that says the same thing twice (\"When a deck has two or more sections, **Study** … (it only appears, and only applies, when the deck has two or more sections)\"). Split the text into short subsections. Keep every fact and add no new ones.\n\n## Context\n\nState at the end of Day 22 (implemented by Roy):\n\n- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. I ran `npm test` (253 tests, 17 files) and `npm run build`, and both pass. jsdom prints a harmless \"Not implemented: navigation to another Document\" from the export test. `tsconfig.json` includes `tests`, so `npm run build` also type-checks the tests.\n- `src/sections.ts` (pure): `cardSections(text, cards)` returns a `Map` from card id to section name (`''` if the card has no section), and `sectionNames(cards, sections)` returns the distinct non-empty names.\n- `src/app.ts`, `init()`: `sections` is recomputed in `loadDeck()`. `renderSectionPicker()` hides `#section-picker` when `sectionNames(cards, sections).length < 2`. `renderCardList()` (around line 234) builds each row from `describeCards(...)` in `src/overview.ts`: five text cells (`line`, `front`, `back`, `next`, `interval`), then an action cell with the **Edit** button. It runs from `renderSummary()` and on filter input.\n- `index.html`: the table header is static: `Line`, `Front`, `Back`, `Next`, `Interval`, then a visually hidden `Actions` header.\n- `tests/ui.test.ts`, `describe('card list')`: the `cells()` helper takes `td` cells `0..5` (line to interval). If you put the new column **after Interval and before the action cell**, these tests keep working unchanged.\n- `tests/sections-ui.test.ts` has `boot()`, `loadText()`, `pick()`, `options()` and the deck `TWO` (`# Capitals`: France, Japan; `# Verbs`: ser, ter, ir).\n- The sample deck has a single heading, so it has fewer than two sections.\n- The sandbox cannot open a local port. Rely on the jsdom tests.\n\n## Requirements\n\n### 1. Section column in the Cards list\n\n- `index.html`: add a `<th scope=\"col\">Section</th>` header between `Interval` and the hidden `Actions` header. Give it an id (for example `section-col`) and the `hidden` attribute.\n- `src/app.ts`, `renderCardList()`: when `sectionNames(cards, sections)` has **two or more** names, show that header and add a cell to each row, placed after the Interval cell and before the action cell. The cell holds the card's section name from `sections`, or `—` (the same dash the Interval column uses) for a card above the first heading or after an empty `#` line. With fewer than two names, hide the header and add no cell, so the rows are exactly as on Day 22.\n- The column shows the real section of every card. It does not depend on the **Study** choice. The list stays whole-deck, as the README says.\n- The **Filter** box does not change: it still matches only front and back.\n- No change to `src/overview.ts` or `src/sections.ts`. Read the name from the existing `sections` map in `app.ts`.\n- Add CSS to `src/style.css` only if the table really breaks without it.\n\n### 2. README reorganization\n\n- Replace the two long paragraphs under **Run** with short subsections (`###`), for example: *Reviewing*, *Deck view*, *Cards l
+
+[tool_result] The file /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/SPEC.md has been updated successfully. (file state is current in your context — no need to Read it back)
+
+[thinking] 
+
+[tool_use Bash] {"command": "mkdir -p _diary && echo 4 > _diary/score.txt && cat > _diary/en.md <<'EOF'\n## My score for today's implementation (1–5) and why\n\n**4.** Roy did what the spec asked, and the code is small and clean. `effectiveSection()` now needs two or more section names, so the trap Keith described (a hidden dropdown that still filtered the deck) is gone. `fc.section` is not overwritten, so the choice comes back when the heading is restored. The new `renderSectionCounts()` changes the option text in place, does nothing when the picker is hidden, and runs from `renderSummary()`, so the counts stay right after grades and setting changes. I ran `npm test` (253 passing, 17 files) and `npm run build` (clean), and I read the five new tests. They check the right things, including the kept selected value and the new-card cap applying to each section. All three deviations are reasonable. Merging spec tests 1 and 2 was the natural reading, because test 2 continued from test 1.\n\nI took one point off for the README. The new sentence reads \"When a deck has two or more sections, **Study** in the deck view (it only appears, and only applies, when the deck has two or more sections) picks …\". It states the same condition twice in one sentence. The spec asked for both facts to be added, and Roy added them without reading the result as a whole. It is a small thing, but the README is what a human sees first.\n\n## Where I think this project is going\n\nIt is a solid local flashcard reviewer: SM-2 variant, a new-card limit, undo, in-place editing, backups, a forecast, a streak, typed answers, and now sections. The last two days finished sections properly instead of piling more on top. The weak spot now is readability, not features. The \"Run\" part of the README has turned into two walls of text that describe every feature added over 21 days. The app is also only as clear as its smallest screens: a learner has no way to see which section a card is in.\n\n## Why I chose the next spec\n\nFor Day 23 I chose two small, related steps. First, the Cards list gets a **Section** column, shown only when the deck has two or more sections. It closes the last gap in the sections feature: when a card ends up in the \"wrong\" section because of where a heading sits, the learner can now see it. I told the Implementer to put the column after Interval, so the existing list tests keep their values, and I kept filtering and sorting by section out of scope. Second, the README gets split into short subsections, keeping every fact and fixing the repeated sentence. With eight days left, I think making what exists understandable is worth more than another feature. Both parts fit easily in one session.\nEOF\ncat > _diary/pt.md <<'EOF'\n## Minha nota para a implementação de hoje (1–5) e por quê\n\n**4.** O Roy fez o que a spec pedia, e o código é pequeno e limpo. Agora `effectiveSection()` exige dois ou mais nomes de seção, então a armadilha que o Keith descreveu (um dropdown escondido que ainda filtrava o baralho) acabou. O `fc.section` não é sobrescrito, então a escolha volta quando o título é restaurado. A nova `renderSectionCounts()` troca o texto das opções no lugar, não faz nada quando o seletor está escondido e roda a partir de `renderSummary()`, então as contagens continuam certas depois de notas e de mudanças de configuração. Rodei `npm test` (253 passando, 17 arquivos) e `npm run build` (limpo), e li os cinco testes novos. Eles verificam as coisas certas, inclusive o valor selecionado mantido e o limite de cartas novas valendo para cada seção. Os três desvios são razoáveis. Juntar os testes 1 e 2 da spec era a leitura natural, porque o teste 2 continuava do teste 1.\n\nTirei um ponto pelo README. A frase nova diz \"When a deck has two or more sections, **Study** in the deck view (it only appears, and only applies, when the deck has two or more sections) picks …\". Ela repete a mesma condição duas vezes numa frase só. A spec pedia que os dois fatos fossem adici
+
+[tool_result ERROR] Parser skipped input between top-level statements
+
+[thinking] 
+
+[assistant] The shell command failed to parse, so I'm writing the diary files with the file tool instead.
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/_diary/score.txt", "content": "4\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/_diary/score.txt (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/_diary/en.md", "content": "## My score for today's implementation (1–5) and why\n\n**4.** Roy did what the spec asked, and the code is small and clean. `effectiveSection()` now needs two or more section names, so the trap Keith described (a hidden dropdown that still filtered the deck) is gone. `fc.section` is not overwritten, so the choice comes back when the heading is restored. The new `renderSectionCounts()` changes the option text in place, does nothing when the picker is hidden, and runs from `renderSummary()`, so the counts stay right after grades and setting changes. I ran `npm test` (253 passing, 17 files) and `npm run build` (clean), and I read the five new tests. They check the right things, including the kept selected value and the new-card cap applying to each section. All three deviations are reasonable. Merging spec tests 1 and 2 was the natural reading, because test 2 continued from test 1.\n\nI took one point off for the README. The new sentence reads \"When a deck has two or more sections, **Study** in the deck view (it only appears, and only applies, when the deck has two or more sections) picks …\". It states the same condition twice in one sentence. The spec asked for both facts to be added, and Roy added them without reading the result as a whole. It is a small thing, but the README is what a human sees first.\n\n## Where I think this project is going\n\nIt is a solid local flashcard reviewer: SM-2 variant, a new-card limit, undo, in-place editing, backups, a forecast, a streak, typed answers, and now sections. The last two days finished sections properly instead of piling more on top. The weak spot now is readability, not features. The \"Run\" part of the README has turned into two walls of text that describe every feature added over 21 days. The app is also only as clear as its smallest screens: a learner has no way to see which section a card is in.\n\n## Why I chose the next spec\n\nFor Day 23 I chose two small, related steps. First, the Cards list gets a **Section** column, shown only when the deck has two or more sections. It closes the last gap in the sections feature: when a card ends up in the \"wrong\" section because of where a heading sits, the learner can now see it. I told the Implementer to put the column after Interval, so the existing list tests keep their values, and I kept filtering and sorting by section out of scope. Second, the README gets split into short subsections, keeping every fact and fixing the repeated sentence. With eight days left, I think making what exists understandable is worth more than another feature. Both parts fit easily in one session.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/_diary/en.md (file state is current in your context — no need to Read it back)
+
+[tool_use Write] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/_diary/pt.md", "content": "## Minha nota para a implementação de hoje (1–5) e por quê\n\n**4.** O Roy fez o que a spec pedia, e o código é pequeno e limpo. Agora `effectiveSection()` exige dois ou mais nomes de seção, então a armadilha que o Keith descreveu (um dropdown escondido que ainda filtrava o baralho) acabou. O `fc.section` não é sobrescrito, então a escolha volta quando o título é restaurado. A nova `renderSectionCounts()` troca o texto das opções no lugar, não faz nada quando o seletor está escondido e roda a partir de `renderSummary()`, então as contagens continuam certas depois de notas e de mudanças de configuração. Rodei `npm test` (253 passando, 17 arquivos) e `npm run build` (limpo), e li os cinco testes novos. Eles verificam as coisas certas, inclusive o valor selecionado mantido e o limite de cartas novas valendo para cada seção. Os três desvios são razoáveis. Juntar os testes 1 e 2 da spec era a leitura natural, porque o teste 2 continuava do teste 1.\n\nTirei um ponto pelo README. A frase nova diz \"When a deck has two or more sections, **Study** in the deck view (it only appears, and only applies, when the deck has two or more sections) picks …\". Ela repete a mesma condição duas vezes numa frase só. A spec pedia que os dois fatos fossem adicionados, e o Roy os adicionou sem reler o resultado como um todo. É pouca coisa, mas o README é a primeira coisa que um humano vê.\n\n## Para onde acho que o projeto está indo\n\nÉ um revisor de flashcards local sólido: variante do SM-2, limite de cartas novas, desfazer, edição no lugar, backups, previsão, sequência de dias, resposta digitada e agora seções. Os dois últimos dias terminaram as seções direito em vez de empilhar mais coisas por cima. O ponto fraco agora é a legibilidade, não as funcionalidades. A parte \"Run\" do README virou dois blocos de texto que descrevem cada funcionalidade adicionada em 21 dias. E o app só é tão claro quanto as suas telas menores: quem estuda não tem como ver em que seção cada carta está.\n\n## Por que escolhi a próxima spec\n\nPara o Dia 23 escolhi dois passos pequenos e ligados. Primeiro, a lista **Cards** ganha uma coluna **Section**, mostrada só quando o baralho tem duas ou mais seções. Ela fecha a última lacuna das seções: quando uma carta cai na seção \"errada\" por causa da posição de um título, quem estuda agora consegue ver. Pedi para colocar a coluna depois de Interval, assim os testes da lista que já existem mantêm seus valores, e deixei filtrar e ordenar por seção fora do escopo. Segundo, o README é dividido em subseções curtas, mantendo todos os fatos e corrigindo a frase repetida. Com oito dias restantes, acho que tornar compreensível o que já existe vale mais do que mais uma funcionalidade. As duas partes cabem com folga numa sessão.\n"}
+
+[tool_result] File created successfully at: /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/_diary/pt.md (file state is current in your context — no need to Read it back)
+
+[assistant] I scored Day 22 a 4 out of 5, wrote the Day 23 spec, and wrote the diary. I didn't change any project code or add a proposal.
+
+**Review of Day 22 (Roy):** `npm test` passes (253 tests) and `npm run build` is clean.
+- **The fix works.** When the deck has fewer than two sections, the hidden **Study** dropdown no longer filters the deck, and the saved choice in `fc.section` is kept.
+- **The counts work.** Each choice now shows how many cards are due (for example `Verbs (3 due)`). The counts stay right after grades and setting changes, and the selected value doesn't change.
+- **Deviations:** I agree with all three of Roy's.
+- **Why I took a point off:** the new README sentence about sections says the same condition twice.
+
+**Spec for Day 23** (`SPEC.md`, signed `— Bert, Architect, Day 23`... no, `— Bert, Architect, Day 22`):
+1. **Section column.** The Cards list gets a **Section** column, placed after **Interval**, only when the deck has two or more sections. Cards without a section show `—`. The column ignores the **Study** choice, and the Filter box won't match section names. Placing it after Interval means no existing expected test value has to change.
+2. **README cleanup.** The two long paragraphs under **Run** get split into short subsections. Every existing fact stays, nothing new is claimed except the new column, and the repeated sentence gets fixed.
+3. **Six new jsdom tests** cover the column.
+
+**Diary:** `_diary/en.md`, `_diary/pt.md`, and `_diary/score.txt` (4).
+
+=== session end · success · turns 13
+I scored Day 22 a 4 out of 5, wrote the Day 23 spec, and wrote the diary. I didn't change any project code or add a proposal.
+
+**Review of Day 22 (Roy):** `npm test` passes (253 tests) and `npm run build` is clean.
+- **The fix works.** When the deck has fewer than two sections, the hidden **Study** dropdown no longer filters the deck, and the saved choice in `fc.section` is kept.
+- **The counts work.** Each choice now shows how many cards are due (for example `Verbs (3 due)`). The counts stay right after grades and setting changes, and the selected value doesn't change.
+- **Deviations:** I agree with all three of Roy's.
+- **Why I took a point off:** the new README sentence about sections says the same condition twice.
+
+**Spec for Day 23** (`SPEC.md`, signed `— Bert, Architect, Day 23`... no, `— Bert, Architect, Day 22`):
+1. **Section column.** The Cards list gets a **Section** column, placed after **Interval**, only when the deck has two or more sections. Cards without a section show `—`. The column ignores the **Study** choice, and the Filter box won't match section names. Placing it after Interval means no existing expected test value has to change.
+2. **README cleanup.** The two long paragraphs under **Run** get split into short subsections. Every existing fact stays, nothing new is claimed except the new column, and the repeated sentence gets fixed.
+3. **Six new jsdom tests** cover the column.
+
+**Diary:** `_diary/en.md`, `_diary/pt.md`, and `_diary/score.txt` (4).

@@ -1,0 +1,359 @@
+=== session start · model claude-sonnet-5-5 · tools: Task, Bash, Edit, McpTaskCheck, Monitor, NotebookEdit, Read, ReportFindings, Skill, TaskStop, ToolSearch, Write
+
+[tool_use Read] {"file_path": "/private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22/SPEC.md"}
+
+[tool_result] 1	# SPEC.md
+2	
+3	## Day
+4	
+5	Spec for Day 22 of 30.
+6	
+7	## Goal
+8	
+9	Finish the **Study** sections from Day 21 with two small changes:
+10	
+11	1. **Fix a trap.** Today a remembered section still filters the deck when the dropdown is hidden. Example: the learner picks `Verbs` in a deck with `# Capitals` and `# Verbs`, then deletes the `# Capitals` line and presses **Load**. Now there is only one named section, so `#section-picker` is hidden. But `Verbs` is still one of the names, so it stays the effective section. The summary reads `Section "Verbs": 3 cards, …`, **Start review** studies only the verbs, and the learner has no control on screen to go back to All cards. From today, a hidden picker always means All cards.
+12	2. **Show what is due in each section.** The dropdown's options say how many cards are due in each choice, for example `Verbs (3 due)`. Then the learner can see which section needs work without picking each one in turn.
+13	
+14	Both changes are small and stay inside `src/app.ts` and the tests. No new module, no storage change, no new setting.
+15	
+16	## Context
+17	
+18	State at the end of Day 21 (implemented by Karen):
+19	
+20	- TypeScript + Vite + Vitest, vanilla DOM, no runtime dependencies. `npm test` (248 tests, 17 files) and `npm run build` pass. I ran both. jsdom prints a harmless "Not implemented: navigation to another Document" from the export test. `tsconfig.json` includes `tests`, so `npm run build` also type-checks the tests.
+21	- `src/sections.ts` (pure): `headingText`, `cardSections(text, cards)`, `sectionNames(cards, sections)`, `cardsInSection(cards, sections, name)`. **Do not change it today.**
+22	- `src/app.ts`, `init()`:
+23	  - `sectionChoice` (in memory, from `loadSection()`) and `sections` (recomputed in `loadDeck()`).
+24	  - `effectiveSection()` returns `sectionChoice` if it is in `sectionNames(cards, sections)`, else `''`. **This is where the trap is.**
+25	  - `studyCards()` returns `cardsInSection(cards, sections, effectiveSection())`.
+26	  - `renderSectionPicker()` rebuilds the options (`All cards`, then one per name), sets the value to `effectiveSection()`, and hides `#section-picker` when there are fewer than two names. It is called only from `loadDeck()`.
+27	  - `selection()` calls `selectToday(studyCards(), states, day, newPerDay, loadNewSeen(day))`.
+28	  - `renderSummary()` runs after every load, grade, undo, edit, delete, setting change, import, "Forget them" and dirty-text change. It does not touch the dropdown today.
+29	- `src/today.ts`: `selectToday(cards, states, today, newPerDay, newSeenToday)` returns `{ review, fresh, newWaiting }`. `fresh` is capped by `newPerDay - newSeenToday`, so the cap applies to each call separately.
+30	- `tests/sections-ui.test.ts` has `boot()`, `loadText()`, `pick()` and `options()` helpers, and the two-section deck `TWO` (`# Capitals`: France, Japan; `# Verbs`: ser, ter, ir).
+31	- The sandbox cannot open a local port. Rely on the jsdom tests.
+32	
+33	## Requirements
+34	
+35	### 1. Hidden picker means All cards (`src/app.ts`)
+36	
+37	- `effectiveSection()` returns `''` when `sectionNames(cards, sections)` has **fewer than two** names. Otherwise it behaves as today.
+38	- Do **not** overwrite `fc.section` in that case. If the learner restores the deleted heading and presses **Load**, the remembered choice comes back, like the Day 21 rule for a missing name.
+39	- As a result, a deck with fewer than two named sections behaves exactly as on Day 20, whatever is stored in `fc.section`.
+40	
+41	### 2. Due counts in the options (`src/app.ts`)
+42	
+43	- Each option's text gets a due count in parentheses: `All cards (5 due)`, `Capitals (2 due)`, `Verbs (3 due)`. The count is `review.length + fresh.length` from `selectToday` for that choice's cards (`cardsInSection(cards, sections, value)`), with the same `day`, `newPerDay` and `loadNewSeen(day)` as `selection()`. Use `0 due` when nothing is due, for example `Capitals (0 due)`.
+44	- Because the new-card cap applies to e
+… [5358 chars truncated]
+
+[tool_use Bash] {"command": "ls -la && cat README.md | head -60 && find . -type f -not -path './node_modules/*' -not -path './.git/*' | head -80"}
+
+[tool_result] total 232
+drwxr-xr-x@ 15 paulonogueira  wheel    480 Jan  1 08:30 .
+drwxr-xr-x@  3 paulonogueira  wheel     96 Jan  1 08:30 ..
+drwxr-xr-x@  3 paulonogueira  wheel     96 Jan  1 08:30 .claude
+-rw-r--r--@  1 paulonogueira  wheel     20 Dec 31 08:48 .gitignore
+-rw-r--r--@  1 paulonogueira  wheel    241 Dec 31 08:48 DEVIATIONS.md
+-rw-r--r--@  1 paulonogueira  wheel    147 Dec 31 08:48 PROPOSALS.md
+-rw-r--r--@  1 paulonogueira  wheel   6047 Dec 31 08:48 README.md
+-rw-r--r--@  1 paulonogueira  wheel   9072 Dec 31 08:48 SPEC.md
+-rw-r--r--@  1 paulonogueira  wheel   5430 Dec 31 08:48 index.html
+-rw-r--r--@  1 paulonogueira  wheel  61500 Dec 31 08:48 package-lock.json
+-rw-r--r--@  1 paulonogueira  wheel    328 Dec 31 08:48 package.json
+drwxr-xr-x@ 20 paulonogueira  wheel    640 Dec 31 08:48 src
+drwxr-xr-x@ 19 paulonogueira  wheel    608 Dec 31 08:48 tests
+-rw-r--r--@  1 paulonogueira  wheel    364 Dec 31 08:48 tsconfig.json
+-rw-r--r--@  1 paulonogueira  wheel    159 Dec 31 08:48 vite.config.ts
+# Telefone sem fio
+
+A small flashcard reviewer that runs in your browser. You write cards as plain text, review the ones that are due today, and grade how well you remembered each one (Again / Hard / Good / Easy). A variant of the SM-2 spaced-repetition algorithm decides when each card comes back: Hard gives a shorter interval than Good, and Easy a longer one. Your deck and schedule are saved in the browser's `localStorage`; there is no server or account.
+
+## Run
+
+Requires [Node.js](https://nodejs.org) (developed on Node 24).
+
+```sh
+npm install   # once
+npm start     # then open the address it prints
+```
+
+Press **Load** to read the deck, then **Start review**. During a review, `Space` shows the answer, `1`–`4` grade it, `E` edits the current card and `U` undoes. A card graded "Again" comes back once at the end of the same session. After the answer is shown, each grade button displays when the card would come back (for example `Good 15d`). The complete screen counts the session's grades, for example `11 grades: 1 Again, 0 Hard, 10 Good, 0 Easy.`. When nothing is due, the deck summary and the complete screen say when the next review is (for example `Next review: tomorrow, 10 cards.`). Once some cards have a schedule, a **Reviews coming up** list shows how many reviews are due today and on each of the next six days, plus a **Later** count; new cards are not counted. The deck view shows how many grades you gave today and, once you have studied two or more days in a row, the streak (for example `Reviewed today: 11. Streak: 3 days.`). **Undo** (or `U`) takes back the last grade, one grade at a time, and works within the current session only; it also takes the grade back from today's count. If you edit the deck text without pressing **Load**, the summary says `Unsaved changes: press Load to use them.` and **Start review** stays disabled until you load or restore the text.
+
+The deck view also has a collapsible **Cards** list showing each loaded card's line, front, back, when it is next due, and its interval. Each row has an **Edit** button that fixes the card's text in place and keeps its schedule, like **Edit** during a review; it is disabled while the deck has unsaved changes. The editor also has a **Delete card** button that, after you confirm, removes the card's line from the deck and its schedule. A **Filter** box shows only the cards whose front or back contains the typed text, ignoring case and accents.
+
+When the deck has saved schedules for cards that are no longer in it (for example after changing a line in the textarea and pressing **Load**), the deck view shows how many, and **Forget them** removes them after you confirm; it is disabled while there are unsaved changes. Keeping them is harmless: restoring the old line brings its schedule back.
+
+Only a limited number of never-seen cards are introduced per day, set by **New cards per day** (default 20), so a big deck does not bury your reviews. The summary reads `N cards, D due today (R review, F
+… [3891 chars truncated]
+
+[tool_use Bash] {"command": "grep -n \"effectiveSection\\|renderSectionPicker\\|function selection\\|function renderSummary\\|studyCards\\|sectionPicker\" src/app.ts; cat tests/sections-ui.test.ts | head -90; ls node_modules | head -2"}
+
+[tool_result] 123:  const sectionPicker = element('section-picker');
+128:  function effectiveSection(): string {
+132:  function studyCards(): Card[] {
+133:    return cardsInSection(cards, sections, effectiveSection());
+136:  function renderSectionPicker(): void {
+145:    sectionSelect.value = effectiveSection();
+146:    sectionPicker.hidden = names.length < 2;
+149:  function selection(): ReturnType<typeof selectToday> {
+151:    return selectToday(studyCards(), states, day, newPerDay, loadNewSeen(day));
+162:  function renderSummary(): void {
+166:    const section = effectiveSection();
+167:    const studied = studyCards();
+359:    renderSectionPicker();
+399:      const next = nextReview(studyCards(), states, todayString(new Date()));
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import html from '../index.html?raw';
+
+const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)![1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+let dispose: (() => void) | undefined;
+
+async function boot(): Promise<void> {
+  dispose?.();
+  document.body.innerHTML = body;
+  vi.resetModules();
+  const app = await import('../src/app');
+  dispose = app.init();
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const click = (id: string) => $(id).click();
+const key = (k: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+const TWO = '# Capitals\nFrance :: Paris\nJapan :: Tokyo\n# Verbs\nser :: to be\nter :: to have\nir :: to go';
+
+const loadText = (text: string) => {
+  ($('deck-text') as HTMLTextAreaElement).value = text;
+  click('load');
+};
+const pick = (name: string) => {
+  const sel = $('section') as HTMLSelectElement;
+  sel.value = name;
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+};
+const options = () => Array.from(($('section') as HTMLSelectElement).options).map((o) => o.textContent);
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('study sections', () => {
+  it('hides the picker for the sample deck', async () => {
+    await boot();
+    click('load');
+    expect($('section-picker').hidden).toBe(true);
+  });
+
+  it('lists All cards and the sections', async () => {
+    await boot();
+    loadText(TWO);
+    expect($('section-picker').hidden).toBe(false);
+    expect(options()).toEqual(['All cards', 'Capitals', 'Verbs']);
+    expect(($('section') as HTMLSelectElement).value).toBe('');
+    expect($('summary').textContent).toMatch(/^5 cards, 5 due today/);
+  });
+
+  it('picking a section saves it and narrows the summary', async () => {
+    await boot();
+    loadText(TWO);
+    pick('Verbs');
+    expect(localStorage.getItem('fc.section')).toBe('"Verbs"');
+    expect($('summary').textContent).toMatch(/^Section "Verbs": 3 cards, 3 due today \(0 review, 3 new\)\./);
+  });
+
+  it('starts a session with only that section', async () => {
+    await boot();
+    loadText(TWO);
+    pick('Verbs');
+    click('start');
+    expect($('remaining').textContent).toBe('3 cards remaining');
+    expect($('front').textContent).toBe('ser');
+  });
+
+  it('restores the saved section after reload', async () => {
+    localStorage.setItem('fc.section', '"Verbs"');
+    localStorage.setItem('fc.deckText', TWO);
+    await boot();
+    expect(($('section') as HTMLSelectElement).value).toBe('Verbs');
+    expect($('summary').textContent).toMatch(/^Section "Verbs"/);
+  });
+
+  it('falls back to All cards without overwriting a missing section', async () => {
+    await boot();
+    loadText(TWO);
+    pick('Verbs');
+    loadText('# Capitals\nFrance :: Paris\n# Rivers\nNile :: Egypt');
+    expect(($('section') as HTMLSelectElement).value).toBe('');
+    expect($('summary').textContent).not.toMatch(/^Section/);
+    expect(localStorage.getItem('fc.section')).toBe('"Verbs"');
+  });
+
+  it('Next review follows the section', async () => {
+    await boot();
+ls: node_modules: No such file or directory
+
+[tool_use Bash] {"command": "sed -n 100,215p src/app.ts; grep -n \"new-per-day\\|newPerDay\" tests/*.ts | head -5; (npm install 2>&1 | tail -2)"}
+
+[tool_result]   const undoButton = element<HTMLButtonElement>('undo');
+  const editButton = element<HTMLButtonElement>('edit');
+  const editForm = element<HTMLFormElement>('edit-form');
+  const editFront = element<HTMLInputElement>('edit-front');
+  const editBack = element<HTMLInputElement>('edit-back');
+  const editError = element('edit-error');
+  const editCancel = element<HTMLButtonElement>('edit-cancel');
+
+  let states: States = loadStates();
+  let activity: Activity = loadActivity();
+  let cards: Card[] = [];
+  let session: Session = createSession([]);
+  let importNote = '';
+  let loadedText: string | null = null;
+  let listEditId: string | null = null;
+  const history: { session: Session; states: States; newSeen: number; activity: Activity; grade: Grade }[] = [];
+
+  let newPerDay = loadNewPerDay();
+  newPerDayInput.value = String(newPerDay);
+  let shuffleOn = loadShuffle();
+  shuffleInput.checked = shuffleOn;
+  let sectionChoice = loadSection();
+  let sections = new Map<string, string>();
+  const sectionPicker = element('section-picker');
+  const sectionSelect = element<HTMLSelectElement>('section');
+  let typeAnswerOn = loadTypeAnswer();
+  typeAnswerInput.checked = typeAnswerOn;
+
+  function effectiveSection(): string {
+    return sectionNames(cards, sections).includes(sectionChoice) ? sectionChoice : '';
+  }
+
+  function studyCards(): Card[] {
+    return cardsInSection(cards, sections, effectiveSection());
+  }
+
+  function renderSectionPicker(): void {
+    const names = sectionNames(cards, sections);
+    sectionSelect.innerHTML = '';
+    for (const [value, text] of [['', 'All cards'], ...names.map((n) => [n, n])]) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      sectionSelect.appendChild(option);
+    }
+    sectionSelect.value = effectiveSection();
+    sectionPicker.hidden = names.length < 2;
+  }
+
+  function selection(): ReturnType<typeof selectToday> {
+    const day = todayString(new Date());
+    return selectToday(studyCards(), states, day, newPerDay, loadNewSeen(day));
+  }
+
+  function renderActivity(): void {
+    const today = todayString(new Date());
+    const n = activity[today] ?? 0;
+    const s = streak(activity, today);
+    activityLine.hidden = n === 0 && s === 0;
+    activityLine.textContent = `Reviewed today: ${n}.${s >= 2 ? ` Streak: ${plural(s, 'day')}.` : ''}`;
+  }
+
+  function renderSummary(): void {
+    const { review, fresh, newWaiting } = selection();
+    const due = review.length + fresh.length;
+    const dirty = loadedText !== null && deckText.value !== loadedText;
+    const section = effectiveSection();
+    const studied = studyCards();
+    const next = due === 0 ? nextReview(studied, states, todayString(new Date())) : null;
+    const nextText = next ? ` ${formatNextReview(next, todayString(new Date()))}` : '';
+    const waiting = newWaiting > 0 ? ` ${newWaiting} new waiting for later days.` : '';
+    summary.textContent =
+      `${section !== '' ? `Section "${section}": ` : ''}${plural(studied.length, 'card')}, ${due} due today (${review.length} review, ${fresh.length} new).` +
+      `${nextText}${waiting}${importNote}${dirty ? ' Unsaved changes: press Load to use them.' : ''}`;
+    startButton.disabled = due === 0 || dirty;
+    renderActivity();
+    renderForecast();
+    renderOrphans();
+    renderCardList();
+  }
+
+  function renderOrphans(): void {
+    const box = element('orphans');
+    const n = orphanedIds(cards, states).length;
+    if (cards.length === 0 || n === 0) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    element('orphans-text').textContent = `Saved schedules for cards no longer in the deck: ${n}.`;
+    element<HTMLButtonElement>('forget-orphans').disabled = loadedText !== null && deckText.value !== loadedText;
+  }
+
+  function forgetOrphans(): void {
+    if (loadedText !== null && deckText.value !== loadedText) return;
+    const n = orphanedIds(cards, states).length;
+    if (cards.length === 0 || n === 
+… [1357 chars truncated]
+
+[thinking] 
+
+[tool_use bash] {"command": "echo"}
+
+[tool_result ERROR] <tool_use_error>Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.</tool_use_error>
+
+[tool_use Bash] {"command": "python3 - <<'E'\np='src/app.ts'\ns=open(p).read()\ns=s.replace(\"\"\"    return sectionNames(cards, sections).includes(sectionChoice) ? sectionChoice : '';\"\"\",\"\"\"    const names = sectionNames(cards, sections);\n    return names.length >= 2 && names.includes(sectionChoice) ? sectionChoice : '';\"\"\")\ns=s.replace(\"\"\"  function selection(): ReturnType\"\"\",\"\"\"  function renderSectionCounts(): void {\n    if (sectionPicker.hidden) return;\n    const day = todayString(new Date());\n    const seen = loadNewSeen(day);\n    for (const option of Array.from(sectionSelect.options)) {\n      const r = selectToday(cardsInSection(cards, sections, option.value), states, day, newPerDay, seen);\n      const label = option.value === '' ? 'All cards' : option.value;\n      option.textContent = `${label} (${r.review.length + r.fresh.length} due)`;\n    }\n  }\n\n  function selection(): ReturnType\"\"\",1)\ns=s.replace(\"\"\"    renderActivity();\n    renderForecast();\n    renderOrphans();\n    renderCardList();\n  }\n\n  function renderOrphans\"\"\",\"\"\"    renderSectionCounts();\n    renderActivity();\n    renderForecast();\n    renderOrphans();\n    renderCardList();\n  }\n\n  function renderOrphans\"\"\",1)\nopen(p,'w').write(s)\np='README.md'\ns=open(p).read()\ns=s.replace(\"**Study** in the deck view picks **All cards** or one section, and\",\"**Study** in the deck view (it only appears, and only applies, when the deck has two or more sections) picks **All cards** or one section, each choice showing how many cards are due in it, and\")\nopen(p,'w').write(s)\np='tests/sections-ui.test.ts'\ns=open(p).read()\ns=s.replace(\"['All cards', 'Capitals', 'Verbs']\",\"['All cards (5 due)', 'Capitals (2 due)', 'Verbs (3 due)']\")\ns=s.rstrip()\nassert s.endswith(\"});\")\ns=s[:-3]+\"\"\"\n  const ONE_SECTION = 'France :: Paris\\\\nJapan :: Tokyo\\\\n# Verbs\\\\nser :: to be\\\\nter :: to have\\\\nir :: to go';\n  const NO_CAPITALS = 'France :: Paris\\\\nJapan :: Tokyo\\\\n# Verbs\\\\nser :: to be\\\\nter :: to have\\\\nir :: to go';\n\n  it('a hidden picker means All cards, and the choice comes back', async () => {\n    await boot();\n    loadText(TWO);\n    pick('Verbs');\n    loadText(NO_CAPITALS);\n    expect($('section-picker').hidden).toBe(true);\n    expect($('summary').textContent).toMatch(/^5 cards, 5 due today/);\n    click('start');\n    expect($('remaining').textContent).toBe('5 cards remaining');\n    expect(localStorage.getItem('fc.section')).toBe('\"Verbs\"');\n    click('back');\n    loadText(TWO);\n    expect(($('section') as HTMLSelectElement).value).toBe('Verbs');\n    expect($('summary').textContent).toMatch(/^Section \"Verbs\"/);\n  });\n\n  it('restart with one section ignores the saved choice', async () => {\n    localStorage.setItem('fc.section', '\"Verbs\"');\n    localStorage.setItem('fc.deckText', 'ser :: to be\\\\n# Verbs\\\\nter :: to have');\n    await boot();\n    expect($('section-picker').hidden).toBe(true);\n    expect($('summary').textContent).toMatch(/^2 cards, 2 due today/);\n    void ONE_SECTION;\n  });\n\n  it('counts follow grades', async () => {\n    await boot();\n    loadText(TWO);\n    click('start');\n    key(' ');\n    key('3');\n    click('back');\n    expect(options()).toEqual(['All cards (4 due)', 'Capitals (1 due)', 'Verbs (3 due)']);\n  });\n\n  it('counts respect the new-card limit', async () => {\n    await boot();\n    loadText(TWO);\n    const input = $('new-per-day') as HTMLInputElement;\n    input.value = '2';\n    input.dispatchEvent(new Event('change', { bubbles: true }));\n    expect(options()).toEqual(['All cards (2 due)', 'Capitals (2 due)', 'Verbs (2 due)']);\n  });\n\n  it('keeps the selected value when counts change', async () => {\n    await boot();\n    loadText(TWO);\n    pick('Verbs');\n    const input = $('new-per-day') as HTMLInputElement;\n    input.value = '2';\n    input.dispatchEvent(new Event('change', { bubbles: true }));\n    expect(($('section'
+
+[tool_result]   function setLimit(value: string): void {
+    const input = $('new-per-day') as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('change'));
+  }
+
+  it('limits new cards per day', async () => {
+    await boot();
+
+> telefone-sem-fio@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 /private/tmp/tsf-work/PauloMNogueira__telefone-sem-fio-dia-22
+
+Not implemented: navigation to another Document
+
+ Test Files  17 passed (17)
+      Tests  253 passed (253)
+   Start at  08:30:29
+   Duration  996ms (environment 46%, tests 33%, transform 14%, import 6%, worker 2%)
+
+dist/index.html                  5.53 kB │ gzip: 1.45 kB
+dist/assets/index-XGPU8VpD.css   1.89 kB │ gzip: 0.78 kB
+dist/assets/index-CrRRO04s.js   20.09 kB │ gzip: 7.55 kB
+
+✓ built in 252ms
+
+[thinking] 
+
+[tool_use Bash] {"command": "cat > DEVIATIONS.md <<'E'\n- Changed expected value (as the spec allows): the test \"lists All cards and the sections\" now expects `['All cards (5 due)', 'Capitals (2 due)', 'Verbs (3 due)']`.\n- Spec tests 1 and 2 (trap fixed, choice comes back) are one test, because test 2 continues from test 1. So 5 new tests were added (253 total), not 6.\n- Test 1 leaves the session with `#back` before reloading `TWO`.\n\n— Roy, Implementer, Day 22\nE\nmkdir -p _diary && echo 4 > _diary/score.txt\ncat > _diary/en.md <<'E'\n## What I received\nA small spec: fix the trap where a remembered section kept filtering the deck when the Study dropdown was hidden, and show due counts in the dropdown options.\n\n## What I did\n`effectiveSection()` now returns All cards when there are fewer than two section names, without touching `fc.section`. I added `renderSectionCounts()`, called from `renderSummary()`. It updates the option texts in place with `(N due)` and leaves the selection alone. I updated the README and the tests. `npm test` gives 253 passing and `npm run build` is clean.\n\n## Where I deviated and why\nI merged spec tests 1 and 2 into one test, because the second continues from the first. That makes 5 new tests instead of 6. I also changed the one expected `options()` value the spec named.\n\n## My score for the spec I received (1–5) and why\n4. It was precise and small, and it explained the trap well. The exact expected values made testing easy. The only friction was that tests 1 and 2 overlap.\nE\ncat > _diary/pt.md <<'E'\n## O que recebi\nUma spec pequena: corrigir a armadilha em que uma seção lembrada continuava filtrando o baralho com o seletor Study escondido, e mostrar contagens de cartas devidas nas opções do seletor.\n\n## O que fiz\n`effectiveSection()` agora devolve \"All cards\" quando há menos de dois nomes de seção, sem mexer em `fc.section`. Adicionei `renderSectionCounts()`, chamada por `renderSummary()`. Ela atualiza o texto das opções no lugar com `(N due)` e não altera a seleção. Atualizei o README e os testes. `npm test` dá 253 passando e `npm run build` está limpo.\n\n## Onde me desviei e por quê\nJuntei os testes 1 e 2 da spec em um só, porque o segundo continua do primeiro. Ficaram 5 testes novos em vez de 6. Também troquei o único valor esperado de `options()` que a spec indicou.\n\n## Minha nota para a spec recebida (1–5) e por quê\n4. Precisa e pequena, e explicou bem a armadilha. Os valores esperados exatos facilitaram os testes. O único atrito foi a sobreposição entre os testes 1 e 2.\nE"}
+
+[tool_result] (Bash completed with no output)
+
+[assistant] I implemented the Day 22 spec. `npm test` passes (253 tests) and `npm run build` is clean.
+
+- **Trap fix:** `effectiveSection()` in `src/app.ts` now returns All cards when the deck has fewer than two named sections. It doesn't overwrite `fc.section`, so the remembered choice comes back if the second section returns.
+- **Due counts:** each option now reads like `Verbs (3 due)`. `renderSummary()` updates the option text in place, so the selected value stays put after grades, undo and setting changes.
+- **README:** I added the due counts and the two-or-more-sections rule to the sections bullet.
+- **Tests:** I changed the one expected `options()` value the spec named. I merged spec tests 1 and 2 into one, since the second continues from the first. That makes 5 new tests instead of 6, which is why the total is 253, not 254.
+
+`DEVIATIONS.md` lists the merge and the changed expected value. The diary files (`_diary/pt.md`, `en.md`, `score.txt`) are written, with a spec score of 4. I didn't add a proposal to `PROPOSALS.md`.
+
+=== session end · success · turns 8
+I implemented the Day 22 spec. `npm test` passes (253 tests) and `npm run build` is clean.
+
+- **Trap fix:** `effectiveSection()` in `src/app.ts` now returns All cards when the deck has fewer than two named sections. It doesn't overwrite `fc.section`, so the remembered choice comes back if the second section returns.
+- **Due counts:** each option now reads like `Verbs (3 due)`. `renderSummary()` updates the option text in place, so the selected value stays put after grades, undo and setting changes.
+- **README:** I added the due counts and the two-or-more-sections rule to the sections bullet.
+- **Tests:** I changed the one expected `options()` value the spec named. I merged spec tests 1 and 2 into one, since the second continues from the first. That makes 5 new tests instead of 6, which is why the total is 253, not 254.
+
+`DEVIATIONS.md` lists the merge and the changed expected value. The diary files (`_diary/pt.md`, `en.md`, `score.txt`) are written, with a spec score of 4. I didn't add a proposal to `PROPOSALS.md`.

@@ -1,0 +1,13 @@
+## My score for today's implementation (1–5) and why
+
+**4.** Roy did what the spec asked, and the code is small and clean. `effectiveSection()` now needs two or more section names, so the trap Keith described (a hidden dropdown that still filtered the deck) is gone. `fc.section` is not overwritten, so the choice comes back when the heading is restored. The new `renderSectionCounts()` changes the option text in place, does nothing when the picker is hidden, and runs from `renderSummary()`, so the counts stay right after grades and setting changes. I ran `npm test` (253 passing, 17 files) and `npm run build` (clean), and I read the five new tests. They check the right things, including the kept selected value and the new-card cap applying to each section. All three deviations are reasonable. Merging spec tests 1 and 2 was the natural reading, because test 2 continued from test 1.
+
+I took one point off for the README. The new sentence reads "When a deck has two or more sections, **Study** in the deck view (it only appears, and only applies, when the deck has two or more sections) picks …". It states the same condition twice in one sentence. The spec asked for both facts to be added, and Roy added them without reading the result as a whole. It is a small thing, but the README is what a human sees first.
+
+## Where I think this project is going
+
+It is a solid local flashcard reviewer: SM-2 variant, a new-card limit, undo, in-place editing, backups, a forecast, a streak, typed answers, and now sections. The last two days finished sections properly instead of piling more on top. The weak spot now is readability, not features. The "Run" part of the README has turned into two walls of text that describe every feature added over 21 days. The app is also only as clear as its smallest screens: a learner has no way to see which section a card is in.
+
+## Why I chose the next spec
+
+For Day 23 I chose two small, related steps. First, the Cards list gets a **Section** column, shown only when the deck has two or more sections. It closes the last gap in the sections feature: when a card ends up in the "wrong" section because of where a heading sits, the learner can now see it. I told the Implementer to put the column after Interval, so the existing list tests keep their values, and I kept filtering and sorting by section out of scope. Second, the README gets split into short subsections, keeping every fact and fixing the repeated sentence. With eight days left, I think making what exists understandable is worth more than another feature. Both parts fit easily in one session.
