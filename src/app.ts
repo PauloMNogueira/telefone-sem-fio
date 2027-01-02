@@ -240,6 +240,8 @@ export function init(): () => void {
     );
     cardListTitle.textContent = filtering ? `Cards (${shown.length} of ${cards.length})` : `Cards (${cards.length})`;
     filterEmpty.hidden = !(filtering && shown.length === 0);
+    const showSection = sectionNames(cards, sections).length >= 2;
+    element('section-col').hidden = !showSection;
     cardRows.replaceChildren(
       ...shown.map((row) => {
         const tr = document.createElement('tr');
@@ -247,6 +249,11 @@ export function init(): () => void {
         for (const text of [String(row.line), row.front, row.back, row.next, row.interval]) {
           const td = document.createElement('td');
           td.textContent = text;
+          tr.append(td);
+        }
+        if (showSection) {
+          const td = document.createElement('td');
+          td.textContent = sections.get(row.id) || '—';
           tr.append(td);
         }
         const actionCell = document.createElement('td');

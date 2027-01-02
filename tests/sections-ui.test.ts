@@ -164,3 +164,60 @@ describe('study sections', () => {
     expect($('summary').textContent).toMatch(/^Section "Verbs": 3 cards, 2 due today/);
   });
 });
+
+describe('section column in the cards list', () => {
+  const rows = () => Array.from(document.querySelectorAll<HTMLElement>('#card-rows tr'));
+  const sectionCells = () => rows().map((r) => r.querySelectorAll('td')[5].textContent);
+  const SECTIONS = ['Capitals', 'Capitals', 'Verbs', 'Verbs', 'Verbs'];
+  const filter = (v: string) => {
+    const f = $('card-filter') as HTMLInputElement;
+    f.value = v;
+    f.dispatchEvent(new Event('input'));
+  };
+
+  it('shows the column', async () => {
+    await boot();
+    loadText(TWO);
+    expect($('section-col').hidden).toBe(false);
+    expect(sectionCells()).toEqual(SECTIONS);
+  });
+
+  it('shows a dash for cards without a section', async () => {
+    await boot();
+    loadText('Brazil :: Brasília\n# Capitals\nFrance :: Paris\n# Verbs\nser :: to be');
+    expect(sectionCells()).toEqual(['—', 'Capitals', 'Verbs']);
+  });
+
+  it('is hidden for one section', async () => {
+    await boot();
+    click('load');
+    expect($('section-col').hidden).toBe(true);
+    expect(rows().length).toBeGreaterThan(0);
+    for (const r of rows()) expect(r.querySelectorAll('td').length).toBe(6);
+  });
+
+  it('ignores the Study choice', async () => {
+    await boot();
+    loadText(TWO);
+    pick('Verbs');
+    expect(rows().length).toBe(5);
+    expect(sectionCells()).toEqual(SECTIONS);
+  });
+
+  it('follows Load', async () => {
+    await boot();
+    loadText(TWO);
+    loadText(TWO.replace('# Capitals\n', ''));
+    expect($('section-col').hidden).toBe(true);
+    for (const r of rows()) expect(r.querySelectorAll('td').length).toBe(6);
+  });
+
+  it('filter still matches only front and back', async () => {
+    await boot();
+    loadText(TWO);
+    filter('ser');
+    expect(sectionCells()).toEqual(['Verbs']);
+    filter('Verbs');
+    expect(rows().length).toBe(0);
+  });
+});
